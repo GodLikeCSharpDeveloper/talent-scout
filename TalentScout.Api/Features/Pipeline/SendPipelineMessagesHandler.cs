@@ -18,8 +18,6 @@ public sealed class SendPipelineMessagesHandler(
         if (enrollment is null || enrollment.Campaign.Status is CampaignStatus.Paused or CampaignStatus.Stopped ||
             enrollment.ApprovalStatus == OutreachApprovalStatus.Excluded)
             return null;
-
-        // An incoming reply takes priority over any new outgoing message.
         if (await messages.GetNextUnanalyzedReplyAsync(id, ct) is not null)
             return null;
 

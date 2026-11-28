@@ -105,8 +105,6 @@ public sealed class MessageRepository(AppDbContext db) : IMessageRepository
 
         if (attempts >= dailyLimit)
             return false;
-
-        // The campaign row is locked by the update above. Re-read its current permission before claiming a send.
         await db.Entry(enrollment.Campaign).ReloadAsync(ct);
         await db.Entry(enrollment).ReloadAsync(ct);
 
@@ -145,8 +143,6 @@ public sealed class MessageRepository(AppDbContext db) : IMessageRepository
             return false;
         if (await db.Interviews.AnyAsync(x => x.EnrollmentId == enrollment.Id, ct))
             return false;
-
-        // Serialize candidate decisions with delivery. A stale approval must never overwrite a newer rejection.
         var version = enrollment.Version;
         var enrollmentClaimed = await db.Enrollments.Where(x => x.Id == enrollment.Id && x.Version == version)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Version, Guid.NewGuid()), ct);
@@ -174,7 +170,6 @@ public sealed class MessageRepository(AppDbContext db) : IMessageRepository
 
         if (message.Kind == MessageKind.Initial && enrollment.Campaign.AutoApproveCandidates && enrollment.ApprovalStatus != OutreachApprovalStatus.Approved)
         {
-            // Automatic permission is distinct from manual approval and is checked again on every send.
             await db.Enrollments.Where(x => x.Id == enrollment.Id)
                 .ExecuteUpdateAsync(
                     s => s.SetProperty(x => x.ApprovalStatus, OutreachApprovalStatus.Automatic)

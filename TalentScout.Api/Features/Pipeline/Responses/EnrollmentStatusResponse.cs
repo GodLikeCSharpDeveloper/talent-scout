@@ -16,4 +16,6 @@ public sealed record EnrollmentStatusResponse(
     DateTimeOffset? ApprovedAt,
     DateTimeOffset? OutreachStartedAt,
     InvitationApprovalStatus InvitationApprovalStatus,
-    DateTimeOffset? InvitationApprovedAt);
+    DateTimeOffset? InvitationApprovedAt,
+    DateTimeOffset? InterviewStartsAt = null,
+    DateTimeOffset? InterviewEndsAt = null);

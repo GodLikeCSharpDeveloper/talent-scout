@@ -6,6 +6,11 @@ namespace TalentScout.Data.Repositories;
 
 public sealed class InterviewRepository(AppDbContext db) : IInterviewRepository
 {
+    public Task<Interview?> FindForEnrollmentAsync(Guid enrollmentId, CancellationToken ct)
+    {
+        return db.Interviews.AsNoTracking().SingleOrDefaultAsync(x => x.EnrollmentId == enrollmentId, ct);
+    }
+
     public Task<Interview?> FindBookingAsync(string provider, string externalId, CancellationToken ct)
     {
         return db.Interviews.SingleOrDefaultAsync(x => x.Provider == provider && x.ExternalBookingId == externalId, ct);

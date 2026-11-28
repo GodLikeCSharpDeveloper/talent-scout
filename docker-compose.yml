@@ -26,25 +26,29 @@ services:
       Database__GssEncryptionMode: Disable
       Database__Password: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       Security__ApiKey: ${API_KEY:?Set API_KEY to a random value of at least 32 characters}
+      Security__AllowLegacyApiKey: ${ALLOW_LEGACY_API_KEY:-false}
+      Authentication__LinkedInClientId: ${LINKEDIN_CLIENT_ID:-}
+      Authentication__LinkedInClientSecret: ${LINKEDIN_CLIENT_SECRET:-}
       LinkedIn__Provider: Unipile
       LinkedIn__BaseUrl: ${LINKEDIN_BASE_URL:-}
       LinkedIn__ApiKey: ${LINKEDIN_API_KEY:-}
-      LinkedIn__AccountId: ${LINKEDIN_ACCOUNT_ID:-}
       LinkedIn__WebhookSecret: ${LINKEDIN_WEBHOOK_SECRET:-}
-      LinkedIn__WebhookUrl: ${LINKEDIN_WEBHOOK_URL:-}
       LinkedIn__UseInMail: ${LINKEDIN_USE_INMAIL:-false}
       Ai__ApiKey: ${AI_API_KEY:-}
       Ai__Model: ${AI_MODEL:-gpt-4.1-mini}
       Ai__MinimumInterestConfidence: ${AI_MINIMUM_INTEREST_CONFIDENCE:-0.8}
-      Scheduling__DefaultInterviewUrl: ${INTERVIEW_URL:-}
-      Scheduling__ApiKey: ${SCHEDULING_API_KEY:-}
       Scheduling__WebhookSigningKey: ${SCHEDULING_WEBHOOK_SIGNING_KEY:-}
+      Connections__PublicBaseUrl: ${PUBLIC_API_URL:-}
+      Connections__CalendlyClientId: ${CALENDLY_CLIENT_ID:-}
+      Connections__CalendlyClientSecret: ${CALENDLY_CLIENT_SECRET:-}
       Pipeline__WorkerEnabled: ${PIPELINE_WORKER_ENABLED:-false}
       Pipeline__PollIntervalSeconds: ${PIPELINE_POLL_INTERVAL_SECONDS:-30}
       Pipeline__BatchSize: ${PIPELINE_BATCH_SIZE:-10}
       Pipeline__SynchronizationIntervalMinutes: ${PIPELINE_SYNC_INTERVAL_MINUTES:-10}
       Pipeline__MinimumSendIntervalSeconds: ${PIPELINE_MINIMUM_SEND_INTERVAL_SECONDS:-60}
       Pipeline__MaximumDailyMessagesPerCampaign: ${PIPELINE_MAXIMUM_DAILY_MESSAGES_PER_CAMPAIGN:-50}
+    volumes:
+      - integration-keys:/home/app/.aspnet/DataProtection-Keys
     ports:
       - "127.0.0.1:${API_PORT:-5262}:8080"
     depends_on:
@@ -54,3 +58,4 @@ services:
 
 volumes:
   postgres-data:
+  integration-keys:

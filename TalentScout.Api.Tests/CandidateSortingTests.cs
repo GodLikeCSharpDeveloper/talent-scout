@@ -21,7 +21,11 @@ public sealed partial class RecruitmentTests
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var rows = await db.Enrollments.Include(x => x.Candidate).Where(x => x.CampaignId == campaign).OrderBy(x => x.Candidate.Name).ToListAsync();
-            var states = new[] { "Unknown", "Unknown", "Pending", "Connected", "Connected", "Withdrawn", "Declined", "Inactive", "ActionRequired" };
+            var states = new[]
+            {
+                LinkedInConnectionState.Unknown, LinkedInConnectionState.Unknown, LinkedInConnectionState.Pending, LinkedInConnectionState.Connected,
+                LinkedInConnectionState.Connected, LinkedInConnectionState.Withdrawn, LinkedInConnectionState.Declined, LinkedInConnectionState.Inactive, LinkedInConnectionState.ActionRequired
+            };
             for (var i = 1; i < states.Length; i++)
             {
                 rows[i].HasSentInitialMessage = i == 4;

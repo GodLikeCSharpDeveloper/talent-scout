@@ -36,20 +36,20 @@ public sealed class RetryLinkedInOutreachHandler(
 
         var conversation = await conversations.FindForEnrollmentAsync(id, ct);
 
-        if (conversation?.ConnectionState == "Declined")
+        if (conversation?.ConnectionState == LinkedInConnectionState.Declined)
             return Result<RetryLinkedInOutreachResponse>.Conflict("Candidate declined the connection request. Resending is blocked.");
-        if (conversation?.ConnectionState == "Inactive")
+        if (conversation?.ConnectionState == LinkedInConnectionState.Inactive)
             return Result<RetryLinkedInOutreachResponse>.Conflict("The request is inactive, but the reason is unknown. Resending is blocked.");
 
-        var withdrawn = conversation?.ConnectionState == "Withdrawn";
+        var withdrawn = conversation?.ConnectionState == LinkedInConnectionState.Withdrawn;
 
-        if (conversation?.ConnectionState == "Pending")
+        if (conversation?.ConnectionState == LinkedInConnectionState.Pending)
             return Result<RetryLinkedInOutreachResponse>.Success(new RetryLinkedInOutreachResponse("AlreadySent"));
 
         var outgoing = await messages.GetForSynchronizationAsync(id, ct);
         var unresolved = outgoing.Where(x => x.Kind is MessageKind.Initial or MessageKind.Invitation &&
                                              x.Delivery is DeliveryStatus.Unknown or DeliveryStatus.Sending).ToArray();
-        var uncertainInvitation = conversation?.ConnectionState is not ("Connected" or "Withdrawn") && conversation?.ConnectionRequestDelivery is DeliveryStatus.Unknown or DeliveryStatus.Sending;
+        var uncertainInvitation = conversation?.ConnectionState is not (LinkedInConnectionState.Connected or LinkedInConnectionState.Withdrawn) && conversation?.ConnectionRequestDelivery is DeliveryStatus.Unknown or DeliveryStatus.Sending;
         if (unresolved.Length > 0 || uncertainInvitation)
         {
             var recent = unresolved.Any(x => x.AttemptedAt > DateTimeOffset.UtcNow.AddMinutes(-5)) ||

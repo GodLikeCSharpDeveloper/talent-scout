@@ -1,4 +1,23 @@
 namespace TalentScout.Data.Entities;
+public enum LinkedInConnectionState
+{
+    Unknown,
+    NotConnected,
+    Pending,
+    Connected,
+    Declined,
+    Withdrawn,
+    Inactive,
+    ActionRequired
+}
+
+public static class LinkedInConnectionStateExtensions
+{
+    public static bool IsClosed(this LinkedInConnectionState state)
+    {
+        return state is LinkedInConnectionState.Declined or LinkedInConnectionState.Withdrawn or LinkedInConnectionState.Inactive;
+    }
+}
 
 public sealed class LinkedInConversation
 {
@@ -10,7 +29,7 @@ public sealed class LinkedInConversation
     public string? ProviderChatId { get; set; }
     public string? InvitationId { get; set; }
     public string? ConnectionNote { get; set; }
-    public string ConnectionState { get; set; } = "Unknown";
+    public LinkedInConnectionState ConnectionState { get; set; } = LinkedInConnectionState.Unknown;
     public DateTimeOffset? LastSynchronizedAt { get; set; }
     public DateTimeOffset? NextSynchronizationAt { get; set; }
     public DateTimeOffset? SynchronizationLeaseUntil { get; set; }

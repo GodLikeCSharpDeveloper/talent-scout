@@ -16,7 +16,10 @@ public class Program
         await app.Services.MigrateDataAsync();
 
         app.UseExceptionHandler();
-        app.UseMiddleware<ApiKeyMiddleware>();
+        app.UseRouting();
+        app.UseRateLimiter();
+        app.UseAuthentication();
+        app.UseMiddleware<AuthenticationMiddleware>();
         app.MapHealthChecks("/health");
         app.MapOpenApi();
         app.MapControllers();

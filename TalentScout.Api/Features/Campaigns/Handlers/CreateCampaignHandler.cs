@@ -2,12 +2,13 @@ using Ardalis.Result;
 using Ardalis.Result.FluentValidation;
 using FluentValidation;
 using TalentScout.Api.Features.Campaigns.Requests;
+using TalentScout.Api.Features.Connections;
 using TalentScout.Data.Entities;
 using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Campaigns.Handlers;
 
-public sealed class CreateCampaignHandler(ICampaignRepository campaigns, IAuditRepository audit, IUnitOfWork unitOfWork, IValidator<CreateCampaignRequest> validator)
+public sealed class CreateCampaignHandler(CampaignConnections connections, ICampaignRepository campaigns, IAuditRepository audit, IUnitOfWork unitOfWork, IValidator<CreateCampaignRequest> validator)
 {
     public async Task<Result<Campaign>> HandleAsync(CreateCampaignRequest request, CancellationToken ct)
     {
@@ -32,6 +33,7 @@ public sealed class CreateCampaignHandler(ICampaignRepository campaigns, IAuditR
             AutoApproveCandidates = request.AutoApproveCandidates,
             AutoApproveInterviewInvitations = request.AutoApproveInterviewInvitations
         };
+        await connections.AssignAsync(campaign, request.LinkedInConnectionId, request.CalendlyConnectionId, ct);
         campaigns.Add(campaign);
         audit.Add(campaign.Id, null, "CampaignCreated");
         await unitOfWork.SaveChangesAsync(ct);

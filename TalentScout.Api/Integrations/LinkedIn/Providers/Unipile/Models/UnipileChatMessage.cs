@@ -28,8 +28,6 @@ public sealed class UnipileChatMessage
 
     public List<JsonElement>? Attachments { get; init; }
 }
-
-// Unipile v1 uses both JSON booleans and 0/1 flags across providers.
 public sealed class UnipileBooleanConverter : JsonConverter<bool?>
 {
     public override bool? Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)

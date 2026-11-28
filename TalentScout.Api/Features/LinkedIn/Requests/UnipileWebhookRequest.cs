@@ -5,6 +5,9 @@ namespace TalentScout.Api.Features.LinkedIn.Requests;
 
 public sealed class UnipileWebhookRequest
 {
+    [JsonPropertyName("AccountStatus")]
+    public UnipileAccountStatus? AccountStatus { get; init; }
+
     [JsonPropertyName("user_provider_id")]
     public string? UserProviderId { get; init; }
 
@@ -50,3 +53,11 @@ public sealed class UnipileWebhookRequest
     [JsonPropertyName("attachments")]
     public List<JsonElement>? Attachments { get; init; }
 }
+
+public sealed record UnipileAccountStatus(
+    [property: JsonPropertyName("account_id")]
+    string AccountId,
+    [property: JsonPropertyName("account_type")]
+    string AccountType,
+    [property: JsonPropertyName("message")]
+    string Message);

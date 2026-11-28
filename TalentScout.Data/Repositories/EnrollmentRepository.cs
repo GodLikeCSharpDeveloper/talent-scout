@@ -9,6 +9,16 @@ namespace TalentScout.Data.Repositories;
 
 public sealed class EnrollmentRepository(AppDbContext db) : IEnrollmentRepository
 {
+    private static readonly LinkedInConnectionState[] SettledStates =
+        [LinkedInConnectionState.Connected, LinkedInConnectionState.Withdrawn, LinkedInConnectionState.Declined, LinkedInConnectionState.Inactive];
+
+    private static readonly string[] FailedAttemptActions = ["ProcessingFailed", "LinkedInConnectionRequestUnknown", "DeliveryOutcomeUnknown"];
+
+    public Task<Enrollment?> FindByBookingTokenAsync(Guid token, CancellationToken ct)
+    {
+        return db.Enrollments.SingleOrDefaultAsync(x => x.InterviewBookingToken == token, ct);
+    }
+
     public async Task<Enrollment?> FindAsync(Guid id, CancellationToken ct)
     {
         return await db.Enrollments.FindAsync([id], ct);
@@ -37,7 +47,6 @@ public sealed class EnrollmentRepository(AppDbContext db) : IEnrollmentRepositor
 
     public async Task<CampaignCandidatePage> GetCandidatePageAsync(CampaignCandidateQuery query, int page, int pageSize, CancellationToken ct)
     {
-        // Count and rows must see the same snapshot while screening/search updates arrive.
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var filtered = FilterCandidates(query);
         var total = await filtered.CountAsync(ct);
@@ -77,7 +86,6 @@ public sealed class EnrollmentRepository(AppDbContext db) : IEnrollmentRepositor
 
     public Task<List<Guid>> GetPendingReplyIdsAsync(int limit, CancellationToken ct)
     {
-        // Incoming replies are independent of outreach delays, including waiting for a connection.
         var replies = db.Enrollments.AsNoTracking()
             .Where(x => x.ApprovalStatus != OutreachApprovalStatus.Excluded)
             .Where(x => x.Campaign.Status == CampaignStatus.Active && x.HasSentInitialMessage)
@@ -158,7 +166,6 @@ public sealed class EnrollmentRepository(AppDbContext db) : IEnrollmentRepositor
             CandidateSortField.Status => sort.Descending ? query.OrderByDescending(x => x.Status) : query.OrderBy(x => x.Status),
             CandidateSortField.FirstContact => SortFirstContact(query, sort.Descending),
             CandidateSortField.LinkedInStatus => sort.Descending ? query.OrderByDescending(x => x.LinkedInStatus) : query.OrderBy(x => x.LinkedInStatus),
-            // Missing assessments are always last, in either direction.
             _ => sort.Descending ? query.OrderBy(x => x.FitScore == null).ThenByDescending(x => x.FitScore) : query.OrderBy(x => x.FitScore == null).ThenBy(x => x.FitScore)
         };
 
@@ -174,59 +181,73 @@ public sealed class EnrollmentRepository(AppDbContext db) : IEnrollmentRepositor
 
         return descending ? query.OrderByDescending(stage) : query.OrderBy(stage);
     }
-
     private IQueryable<CampaignCandidateRecord> ReadCandidateRecords(IQueryable<Enrollment> query)
     {
-        return query.Select(x => new CampaignCandidateRecord
+        var rows = query.Select(x => new
         {
-            Id = x.Id,
-            CandidateId = x.CandidateId,
-            Name = x.Candidate.Name,
-            Status = x.Status,
-            FitScore = x.FitScore,
-            Assessment = x.Assessment,
-            HasSentInitialMessage = x.HasSentInitialMessage,
-            HasSentInvitation = x.HasSentInvitation,
-            SearchBatchId = x.SearchBatchId,
-            ApprovalStatus = x.ApprovalStatus,
-            ApprovedAt = x.ApprovedAt,
-            OutreachStartedAt = x.OutreachStartedAt,
-            InvitationApprovalStatus = x.InvitationApprovalStatus,
-            InvitationApprovedAt = x.InvitationApprovedAt,
-            NextContactAt = x.NextContactAt,
-            LastFailedAttemptAt = db.AuditEvents.Where(a => a.EnrollmentId == x.Id &&
-                                                            (a.Action == "ProcessingFailed" || a.Action == "LinkedInConnectionRequestUnknown" || a.Action == "DeliveryOutcomeUnknown"))
+            Enrollment = x,
+            x.Candidate,
+            Conversation = x.LinkedInConversation,
+            MessageOutcomeUnknown = db.Messages.Any(m => m.EnrollmentId == x.Id && m.Delivery == DeliveryStatus.Unknown),
+            MessageSending = db.Messages.Any(m => m.EnrollmentId == x.Id && m.Delivery == DeliveryStatus.Sending),
+            LastFailedAttemptAt = db.AuditEvents.Where(a => a.EnrollmentId == x.Id && FailedAttemptActions.Contains(a.Action))
                 .OrderByDescending(a => a.OccurredAt).Select(a => (DateTimeOffset?)a.OccurredAt).FirstOrDefault(),
-            ProfileUrl = x.Candidate.ProfileUrl,
-            ProviderChatId = x.LinkedInConversation == null ? null : x.LinkedInConversation.ProviderChatId,
-            ConnectionRequestDelivery = x.LinkedInConversation == null ? null : x.LinkedInConversation.ConnectionRequestDelivery,
-            ConnectionState = x.LinkedInConversation == null ? null : x.LinkedInConversation.ConnectionState,
-            LastSynchronizedAt = x.LinkedInConversation == null ? null : x.LinkedInConversation.LastSynchronizedAt,
-            SynchronizationError = x.LinkedInConversation == null ? null : x.LinkedInConversation.SynchronizationError,
-            RetryRequiresConfirmation = (x.LinkedInConversation != null && x.LinkedInConversation.ConnectionState != "Connected" && x.LinkedInConversation.ConnectionState != "Withdrawn" && x.LinkedInConversation.ConnectionState != "Declined" && x.LinkedInConversation.ConnectionState != "Inactive" && (x.LinkedInConversation.ConnectionRequestDelivery == DeliveryStatus.Unknown || x.LinkedInConversation.ConnectionRequestDelivery == DeliveryStatus.Sending)) ||
-                                        db.Messages.Any(m => m.EnrollmentId == x.Id && (m.Delivery == DeliveryStatus.Unknown || m.Delivery == DeliveryStatus.Sending)),
-            LinkedInStatus = (x.LinkedInConversation != null && x.LinkedInConversation.SynchronizationError != null) ||
-                             db.Messages.Any(m => m.EnrollmentId == x.Id && m.Delivery == DeliveryStatus.Unknown) ||
-                             (x.LinkedInConversation != null && x.LinkedInConversation.ConnectionState != "Connected" &&
-                              x.LinkedInConversation.ConnectionState != "Withdrawn" && x.LinkedInConversation.ConnectionState != "Declined" && x.LinkedInConversation.ConnectionState != "Inactive" &&
-                              (x.LinkedInConversation.ConnectionState == "ActionRequired" || x.LinkedInConversation.ConnectionRequestDelivery == DeliveryStatus.Unknown))
-                ? LinkedInOutreachStatus.Failed
-                : x.LinkedInConversation != null && x.LinkedInConversation.ConnectionState == "Withdrawn"
-                    ? LinkedInOutreachStatus.Withdrawn
-                    : x.LinkedInConversation != null && x.LinkedInConversation.ConnectionState == "Declined"
-                        ? LinkedInOutreachStatus.Declined
-                        : x.LinkedInConversation != null && x.LinkedInConversation.ConnectionState == "Inactive"
-                            ? LinkedInOutreachStatus.Inactive
-                            : db.Messages.Any(m => m.EnrollmentId == x.Id && m.Delivery == DeliveryStatus.Sending) ||
-                              (x.LinkedInConversation != null && x.LinkedInConversation.ConnectionRequestDelivery == DeliveryStatus.Sending)
-                                ? LinkedInOutreachStatus.Sending
-                                : x.HasSentInitialMessage
-                                    ? LinkedInOutreachStatus.Conversation
-                                    : x.LinkedInConversation != null && x.LinkedInConversation.ConnectionState == "Connected"
-                                        ? LinkedInOutreachStatus.Connected
-                                        : x.LinkedInConversation != null && (x.LinkedInConversation.ConnectionState == "Pending" || x.LinkedInConversation.ConnectionRequestDelivery == DeliveryStatus.Sent)
-                                            ? LinkedInOutreachStatus.Pending
-                                            : LinkedInOutreachStatus.NotStarted
+            Interview = db.Interviews.FirstOrDefault(i => i.EnrollmentId == x.Id)
+        });
+
+        return rows.Select(r => new CampaignCandidateRecord
+        {
+            Id = r.Enrollment.Id,
+            CandidateId = r.Enrollment.CandidateId,
+            Name = r.Candidate.Name,
+            ProfileUrl = r.Candidate.ProfileUrl,
+            Status = r.Enrollment.Status,
+            FitScore = r.Enrollment.FitScore,
+            Assessment = r.Enrollment.Assessment,
+            HasSentInitialMessage = r.Enrollment.HasSentInitialMessage,
+            HasSentInvitation = r.Enrollment.HasSentInvitation,
+            SearchBatchId = r.Enrollment.SearchBatchId,
+            ApprovalStatus = r.Enrollment.ApprovalStatus,
+            ApprovedAt = r.Enrollment.ApprovedAt,
+            OutreachStartedAt = r.Enrollment.OutreachStartedAt,
+            InvitationApprovalStatus = r.Enrollment.InvitationApprovalStatus,
+            InvitationApprovedAt = r.Enrollment.InvitationApprovedAt,
+            NextContactAt = r.Enrollment.NextContactAt,
+            LastFailedAttemptAt = r.LastFailedAttemptAt,
+            ProviderChatId = r.Conversation == null ? null : r.Conversation.ProviderChatId,
+            ConnectionRequestDelivery = r.Conversation == null ? null : r.Conversation.ConnectionRequestDelivery,
+            ConnectionState = r.Conversation == null ? null : r.Conversation.ConnectionState,
+            LastSynchronizedAt = r.Conversation == null ? null : r.Conversation.LastSynchronizedAt,
+            SynchronizationError = r.Conversation == null ? null : r.Conversation.SynchronizationError,
+            InterviewStartsAt = r.Interview == null ? null : r.Interview.StartsAt,
+            InterviewEndsAt = r.Interview == null ? null : r.Interview.EndsAt,
+            RetryRequiresConfirmation = r.MessageOutcomeUnknown || r.MessageSending ||
+                                        (r.Conversation != null && !SettledStates.Contains(r.Conversation.ConnectionState) &&
+                                         (r.Conversation.ConnectionRequestDelivery == DeliveryStatus.Unknown || r.Conversation.ConnectionRequestDelivery == DeliveryStatus.Sending)),
+            LinkedInStatus =
+                r.Enrollment.Status == CandidateStatus.InterviewBooked
+                    ? LinkedInOutreachStatus.InterviewBooked
+                    : r.MessageOutcomeUnknown || (r.Conversation != null && (r.Conversation.SynchronizationError != null ||
+                                                                             (!SettledStates.Contains(r.Conversation.ConnectionState) &&
+                                                                              (r.Conversation.ConnectionState == LinkedInConnectionState.ActionRequired || r.Conversation.ConnectionRequestDelivery == DeliveryStatus.Unknown))))
+                        ? LinkedInOutreachStatus.Failed
+                        : r.Conversation != null && r.Conversation.ConnectionState == LinkedInConnectionState.Withdrawn
+                            ? LinkedInOutreachStatus.Withdrawn
+                            : r.Conversation != null && r.Conversation.ConnectionState == LinkedInConnectionState.Declined
+                                ? LinkedInOutreachStatus.Declined
+                                : r.Conversation != null && r.Conversation.ConnectionState == LinkedInConnectionState.Inactive
+                                    ? LinkedInOutreachStatus.Inactive
+                                    : r.MessageSending || (r.Conversation != null && r.Conversation.ConnectionRequestDelivery == DeliveryStatus.Sending)
+                                        ? LinkedInOutreachStatus.Sending
+                                        : r.Enrollment.HasSentInvitation
+                                            ? LinkedInOutreachStatus.InterviewLinkSent
+                                            : r.Enrollment.HasSentInitialMessage
+                                                ? LinkedInOutreachStatus.Conversation
+                                                : r.Conversation != null && r.Conversation.ConnectionState == LinkedInConnectionState.Connected
+                                                    ? LinkedInOutreachStatus.Connected
+                                                    : r.Conversation != null && (r.Conversation.ConnectionState == LinkedInConnectionState.Pending || r.Conversation.ConnectionRequestDelivery == DeliveryStatus.Sent)
+                                                        ? LinkedInOutreachStatus.Pending
+                                                        : LinkedInOutreachStatus.NotStarted
         });
     }
 

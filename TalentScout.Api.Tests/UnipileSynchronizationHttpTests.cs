@@ -59,8 +59,9 @@ public sealed class UnipileSynchronizationHttpTests
         var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
         using var http = new HttpClient { BaseAddress = new Uri(address + "/api/v1/") };
         var adapter = new UnipileContactsAdapter(
+            new TestAccountContext("account"),
             new UnipileProfilesApi(new UnipileHttpClient(http)),
-            Options.Create(new LinkedInOptions { AccountId = "account" }));
+            Options.Create(new LinkedInOptions()));
         var result = await adapter.GetStatusAsync("recipient", CancellationToken.None);
         Assert.Equal(expected, result.SentInvitationStatus);
         Assert.Equal(expected == ConnectionInvitationStatus.Pending, result.InvitationPending);
@@ -102,14 +103,14 @@ public sealed class UnipileSynchronizationHttpTests
         var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
         using var http = new HttpClient { BaseAddress = new Uri(address + "/api/v1/") };
         var transport = new UnipileHttpClient(http);
-        var options = Options.Create(new LinkedInOptions { AccountId = "account" });
+        var options = Options.Create(new LinkedInOptions());
         var messaging = new UnipileMessagingApi(transport);
         var adapter = new UnipileSynchronizationAdapter(
+            new TestAccountContext("account"),
             new UnipileProfilesApi(transport),
             messaging,
             new Contacts(),
-            new UnipileConversationsAdapter(messaging, options),
-            options);
+            new UnipileConversationsAdapter(new TestAccountContext("account"), messaging));
         var result = await adapter.ReadAsync("recipient", null, CancellationToken.None);
         Assert.Equal(2, invitationPages);
         Assert.True(result.Contact.InvitationPending);

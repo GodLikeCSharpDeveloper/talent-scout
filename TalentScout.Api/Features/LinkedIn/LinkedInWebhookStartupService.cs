@@ -25,7 +25,7 @@ public sealed class LinkedInWebhookStartupService(
                 errors.Length > 0 ? errors : ["LinkedIn webhook registration failed: " + result.Status]);
         }
 
-        logger.LogInformation("LinkedIn message and connection webhooks are registered.");
+        logger.LogInformation("LinkedIn message, connection and account-status webhooks are registered.");
     }
 
     public Task StopAsync(CancellationToken ct)

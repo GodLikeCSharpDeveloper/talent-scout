@@ -1,14 +1,17 @@
+using TalentScout.Data.Persistence;
 using System.Text.Json.Serialization;
 using Ardalis.Result.AspNetCore;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using TalentScout.Api.Features.Audit.Handlers;
+using TalentScout.Api.Features.Authentication;
 using TalentScout.Api.Features.Campaigns.Handlers;
 using TalentScout.Api.Features.Campaigns.Requests;
 using TalentScout.Api.Features.Campaigns.Validators;
 using TalentScout.Api.Features.Candidates.Handlers;
 using TalentScout.Api.Features.Candidates.Requests;
 using TalentScout.Api.Features.Candidates.Validators;
+using TalentScout.Api.Features.Connections;
 using TalentScout.Api.Features.Conversations.Handlers;
 using TalentScout.Api.Features.Conversations.Requests;
 using TalentScout.Api.Features.Conversations.Validators;
@@ -28,7 +31,10 @@ using TalentScout.Api.Infrastructure.Http;
 using TalentScout.Api.Infrastructure.Security;
 using TalentScout.Api.Integrations.Ai;
 using TalentScout.Api.Integrations.LinkedIn;
+using TalentScout.Api.Integrations.LinkedIn.Abstractions;
+using TalentScout.Api.Integrations.LinkedIn.Authentication;
 using TalentScout.Api.Integrations.Scheduling;
+using TalentScout.Api.Integrations.Scheduling.Calendly;
 using TalentScout.Api.Integrations.Scheduling.Validators;
 using TalentScout.Api.Shared.Requests;
 using TalentScout.Api.Shared.Validation;
@@ -44,25 +50,38 @@ public static class DependencyInjection
         services.AddControllers(options => options.AddResultConvention(ResultConventionConfiguration.Configure)).AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));
         services.AddProblemDetails();
         services.AddSignalR(options => options.EnableDetailedErrors = false);
-        services.AddSingleton<RealtimeTickets>();
+        services.AddTalentScoutAuthentication(configuration);
         services.AddSingleton<WorkspaceEvents>();
         services.AddScoped<ISaveChangesInterceptor, WorkspaceChangeInterceptor>();
+        services.AddSingleton<IWorkspaceChangePublisher>(provider => provider.GetRequiredService<WorkspaceEvents>());
         services.AddScoped<UpdateCampaignHandler>();
         services.AddScoped<LinkedInSynchronizationService>();
+        services.AddScoped<ILinkedInAccountHealth, LinkedInAccountHealth>();
+        services.AddScoped<LinkedInAccountContext>();
+        services.AddScoped<ILinkedInAccount>(provider => provider.GetRequiredService<LinkedInAccountContext>());
+        services.AddScoped<CalendlySession>();
+        services.AddScoped<ICalendlyAccessTokenProvider>(provider => provider.GetRequiredService<CalendlySession>());
+        services.AddScoped<CampaignConnections>();
+        services.AddScoped<ConnectionService>();
+        services.AddScoped<ConnectionStore>();
+        services.AddScoped<CalendlyConnectionFlow>();
+        services.AddOptions<ConnectionOptions>().BindConfiguration("Connections")
+            .Validate(
+                x => string.IsNullOrWhiteSpace(x.PublicBaseUrl) || (Uri.TryCreate(x.PublicBaseUrl, UriKind.Absolute, out var uri) &&
+                                                                    uri.Scheme == "https" && uri.AbsolutePath == "/" && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment) && string.IsNullOrEmpty(uri.UserInfo)),
+                "Connections:PublicBaseUrl must be a public HTTPS origin.").ValidateOnStart();
         services.AddExceptionHandler<ApiExceptionHandler>();
         services.AddOpenApi(options => options.AddDocumentTransformer<ApiDocumentTransformer>());
-        services.AddOptions<SecurityOptions>().BindConfiguration("Security")
-            .Validate(x => x.ApiKey.Length >= 32, "Security:ApiKey must contain at least 32 characters.").ValidateOnStart();
         services.AddLinkedInIntegration(configuration);
         services.AddAiIntegration(configuration);
-        services.AddOptions<SchedulingOptions>().BindConfiguration("Scheduling");
+        services.AddSchedulingIntegration(configuration);
         services.AddOptions<PipelineOptions>().BindConfiguration("Pipeline")
             .Validate(x => x.SynchronizationIntervalMinutes is >= 1 and <= 1440, "Synchronization interval must be between 1 and 1440 minutes.")
             .Validate(x => x.PollIntervalSeconds >= 1 && x.BatchSize is >= 1 and <= 100 && x.MinimumSendIntervalSeconds >= 1 && x.MaximumDailyMessagesPerCampaign >= 1, "Invalid pipeline limits.")
             .Validate(x => !x.WorkerEnabled || (configuration["LinkedIn:Provider"] == "Unipile" && !string.IsNullOrWhiteSpace(configuration["LinkedIn:ApiKey"]) && !string.IsNullOrWhiteSpace(configuration["Ai:ApiKey"])), "Configure real adapters before enabling the worker.")
             .ValidateOnStart();
         services.AddData(configuration);
-        services.AddSingleton<IInterviewScheduler, ConfiguredInterviewScheduler>();
+        services.AddScoped<IInterviewScheduler, ConfiguredInterviewScheduler>();
         services.AddScoped<CandidateImporter>();
         services.AddScoped<CandidateEnroller>();
         services.AddScoped<ProfileScreener>();
@@ -100,6 +119,7 @@ public static class DependencyInjection
         services.AddScoped<GetMessagesHandler>();
         services.AddScoped<ReconcileDeliveryHandler>();
         services.AddScoped<RecordBookingHandler>();
+        services.AddScoped<TalentScout.Api.Integrations.Scheduling.Calendly.CalendlyWebhookReceiver>();
         services.AddScoped<GetInterviewsHandler>();
         services.AddScoped<GetAuditEventsHandler>();
         services.AddScoped<IValidator<PaginationRequest>, PaginationValidator<PaginationRequest>>();

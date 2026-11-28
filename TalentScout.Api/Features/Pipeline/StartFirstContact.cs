@@ -1,3 +1,4 @@
+using TalentScout.Api.Features.Connections;
 using TalentScout.Api.Features.Conversations.Handlers;
 using TalentScout.Api.Features.LinkedIn.Handlers;
 using TalentScout.Api.Features.LinkedIn.Requests;
@@ -11,6 +12,7 @@ using IResult = Ardalis.Result.IResult;
 namespace TalentScout.Api.Features.Pipeline;
 
 public sealed class StartFirstContact(
+    LinkedInAccountContext accounts,
     ILinkedInContacts contacts,
     ILinkedInConversationRepository conversations,
     IEnrollmentRepository enrollments,
@@ -20,15 +22,15 @@ public sealed class StartFirstContact(
 {
     public async Task<IResult?> HandleAsync(Enrollment enrollment, CancellationToken ct)
     {
+        await accounts.SelectCampaignAsync(enrollment.Campaign, ct);
+
         if (!options.Value.IsConfigured)
             throw new ApiException(503, "LinkedIn provider is not configured.");
 
         var conversation = await conversations.FindForEnrollmentAsync(enrollment.Id, ct);
 
-        if (conversation?.ConnectionState is "Inactive" or "Declined" or "Withdrawn")
+        if (conversation?.ConnectionState.IsClosed() == true)
             return null;
-
-        // An accepted-connection webhook is authoritative even while the profile endpoint lags.
         if (conversation?.ChatId is not null || conversation?.ConnectionConfirmedAt is not null)
             return await introduce.HandleAsync(enrollment.Id, ct);
 

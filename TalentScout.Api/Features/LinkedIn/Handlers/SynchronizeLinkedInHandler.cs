@@ -1,4 +1,5 @@
 using Ardalis.Result;
+using TalentScout.Api.Features.Connections;
 using TalentScout.Api.Features.LinkedIn.Responses;
 using TalentScout.Api.Features.Pipeline;
 using TalentScout.Api.Integrations.LinkedIn.Options;
@@ -7,6 +8,7 @@ using TalentScout.Data.Repositories;
 namespace TalentScout.Api.Features.LinkedIn.Handlers;
 
 public sealed class SynchronizeLinkedInHandler(
+    LinkedInAccountContext accounts,
     IEnrollmentRepository enrollments,
     ILinkedInConversationRepository conversations,
     LinkedInSynchronizationService synchronization,
@@ -26,9 +28,16 @@ public sealed class SynchronizeLinkedInHandler(
         if (enrollment is null)
             return Result<LinkedInConversationResponse>.NotFound("Enrollment was not found.");
 
-        var conversation = await conversations.ReserveAsync(id, options.Value.AccountId, enrollment.Candidate.ExternalId, ct);
+        var conversation = await conversations.FindForEnrollmentAsync(id, ct);
+        if (conversation is not null)
+            await accounts.SelectExternalAsync(conversation.AccountId, ct);
+        else
+        {
+            await accounts.SelectCampaignAsync(enrollment.Campaign, ct);
+            conversation = await conversations.ReserveAsync(id, await accounts.GetIdAsync(ct), enrollment.Candidate.ExternalId, ct);
+        }
 
-        if (conversation.EnrollmentId != id || conversation.AccountId != options.Value.AccountId)
+        if (conversation.EnrollmentId != id || conversation.AccountId != await accounts.GetIdAsync(ct))
             return Result<LinkedInConversationResponse>.Conflict("This LinkedIn conversation belongs to another campaign.");
         if (!await conversations.TryAcquireSynchronizationAsync(conversation.Id, DateTimeOffset.UtcNow, ct))
             return Result<LinkedInConversationResponse>.Conflict("Synchronization is already running for this candidate.");
@@ -47,6 +56,8 @@ public sealed class SynchronizeLinkedInHandler(
         }
         catch (Exception exception)
         {
+            if (exception is ApiException { RetryAt: not null } provider && provider.RetryAt > next)
+                next = provider.RetryAt.Value;
             var reason = exception is ApiException ? exception.Message : "LinkedIn synchronization failed. Try again.";
             unitOfWork.Clear();
             await conversations.ReleaseSynchronizationAsync(conversation.Id, lease, next, reason, CancellationToken.None);

@@ -2,17 +2,17 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using TalentScout.Api.Features.Candidates.Models;
+using TalentScout.Api.Features.Connections;
 using TalentScout.Api.Integrations.LinkedIn.Abstractions;
 using TalentScout.Api.Integrations.LinkedIn.Models;
-using TalentScout.Api.Integrations.LinkedIn.Options;
 
 namespace TalentScout.Api.Features.Candidates.Handlers;
 
 public sealed class SearchCandidatePageHandler(
+    LinkedInAccountContext accounts,
     ILinkedInGateway gateway,
     ILinkedInSearchParameters parameters,
-    IDataProtectionProvider protection,
-    IOptions<LinkedInOptions> options)
+    IDataProtectionProvider protection)
 {
     public async Task<ProfileSearchResult> HandleAsync(string query, string location, int limit, string? cursor, CancellationToken ct, string? locationId = null)
     {
@@ -29,7 +29,7 @@ public sealed class SearchCandidatePageHandler(
                 throw new ApiException(400, "Invalid or expired search cursor. Start a new search.");
             }
 
-            if (state is null || state.AccountId != options.Value.AccountId || state.Query != query || state.Location != location ||
+            if (state is null || state.AccountId != await accounts.GetIdAsync(ct) || state.Query != query || state.Location != location ||
                 state.ExpiresAt < DateTimeOffset.UtcNow || state.RemainingProfiles is null || state.LocationIds is null || (locationId is not null && !state.LocationIds.SequenceEqual(new[] { locationId })))
                 throw new ApiException(400, "The cursor does not match this search or has expired.");
         }
@@ -73,7 +73,7 @@ public sealed class SearchCandidatePageHandler(
             : protector.Protect(
                 JsonSerializer.Serialize(
                     new CandidateSearchCursor(
-                        options.Value.AccountId,
+                        await accounts.GetIdAsync(ct),
                         query,
                         location,
                         locationIds,

@@ -2,3 +2,4 @@ services:
   talentscout.api:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
+      LinkedIn__TestProfileIdentifier: ${LINKEDIN_TEST_PROFILE_IDENTIFIER:-}

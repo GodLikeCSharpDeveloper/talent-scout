@@ -1,4 +1,5 @@
 using Ardalis.Result;
+using TalentScout.Api.Features.Connections;
 using TalentScout.Api.Features.LinkedIn.Responses;
 using TalentScout.Api.Integrations.LinkedIn;
 using TalentScout.Api.Integrations.LinkedIn.Abstractions;
@@ -8,6 +9,7 @@ using TalentScout.Data.Repositories;
 namespace TalentScout.Api.Features.LinkedIn.Handlers;
 
 public sealed class GetLinkedInConversationHandler(
+    LinkedInAccountContext accounts,
     ILinkedInConversationRepository conversations,
     ILinkedInConversations linkedInConversations,
     IOptions<LinkedInOptions> options,
@@ -16,7 +18,9 @@ public sealed class GetLinkedInConversationHandler(
     public async Task<Result<LinkedInConversationResponse>> HandleAsync(Guid id, CancellationToken ct)
     {
         var item = await conversations.FindForEnrollmentAsync(id, ct);
-        if (item is { ChatId: not null, ProviderChatId: null } && options.Value.IsConfigured && item.AccountId == options.Value.AccountId)
+        if (item is not null)
+            await accounts.SelectExternalAsync(item.AccountId, ct);
+        if (item is { ChatId: not null, ProviderChatId: null } && options.Value.IsConfigured && item.AccountId == await accounts.GetIdAsync(ct))
         {
             var chat = await linkedInConversations.GetChatAsync(item.ChatId, ct);
             item.ProviderChatId = chat.ProviderChatId;

@@ -21,8 +21,6 @@ using TalentScout.Data.Entities;
 using Xunit;
 
 namespace TalentScout.Api.Tests;
-
-// The official SDK performs real HTTP requests. A local Kestrel server or Postman simulation answers them.
 public sealed class OpenAiHttpFixture : IAsyncLifetime
 {
     private readonly List<JsonNode> requests = [];

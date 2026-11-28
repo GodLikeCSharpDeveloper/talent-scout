@@ -1,21 +1,20 @@
 using TalentScout.Api.Integrations.LinkedIn.Abstractions;
 using TalentScout.Api.Integrations.LinkedIn.Models;
-using TalentScout.Api.Integrations.LinkedIn.Options;
 using TalentScout.Api.Integrations.LinkedIn.Providers.Unipile.Api;
 using TalentScout.Api.Integrations.LinkedIn.Providers.Unipile.Models;
 
 namespace TalentScout.Api.Integrations.LinkedIn.Providers.Unipile.Adapters;
 
 public sealed class UnipileSynchronizationAdapter(
+    ILinkedInAccount accounts,
     IUnipileProfilesApi profiles,
     IUnipileMessagingApi messaging,
     ILinkedInContacts contacts,
-    ILinkedInConversations chats,
-    IOptions<LinkedInOptions> options) : ILinkedInSynchronization
+    ILinkedInConversations chats) : ILinkedInSynchronization
 {
     public async Task<LinkedInSyncSnapshot> ReadAsync(string recipientId, string? chatId, CancellationToken ct)
     {
-        var account = options.Value.AccountId;
+        var account = await accounts.GetIdAsync(ct);
         var contact = await contacts.GetStatusAsync(recipientId, ct);
         var invitation = await GetPendingInvitationAsync(account, recipientId, ct);
         var chat = await FindChatAsync(account, recipientId, chatId, ct);

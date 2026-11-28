@@ -1,3 +1,4 @@
+using TalentScout.Api.Features.Connections;
 using TalentScout.Api.Features.Conversations.Handlers;
 using TalentScout.Api.Features.Conversations.Requests;
 using TalentScout.Api.Integrations.LinkedIn.Abstractions;
@@ -7,6 +8,7 @@ using TalentScout.Data.Repositories;
 namespace TalentScout.Api.Features.LinkedIn.Handlers;
 
 public sealed class ProcessUnipileWebhookHandler(
+    LinkedInAccountContext accounts,
     ILinkedInWebhookRepository inbox,
     ILinkedInConversationRepository conversations,
     IEnrollmentRepository enrollments,
@@ -25,6 +27,7 @@ public sealed class ProcessUnipileWebhookHandler(
 
         try
         {
+            await accounts.SelectExternalAsync(item.AccountId, ct);
             if (item.EventType == "new_relation")
             {
                 var relation = await conversations.FindByRecipientAsync(item.AccountId, item.SenderId, ct);
@@ -36,7 +39,7 @@ public sealed class ProcessUnipileWebhookHandler(
                 }
 
                 relation.ConnectionConfirmedAt = item.OccurredAt;
-                relation.ConnectionState = "Connected";
+                relation.ConnectionState = LinkedInConnectionState.Connected;
                 var owner = await enrollments.FindAsync(relation.EnrollmentId, ct);
                 if (owner is not null)
                 {
@@ -88,8 +91,6 @@ public sealed class ProcessUnipileWebhookHandler(
             if (enrollment is not null && !enrollment.HasSentInitialMessage &&
                 conversation.ConnectionRequestDelivery == DeliveryStatus.Sent && !string.IsNullOrWhiteSpace(conversation.ConnectionNote))
             {
-                // A candidate can reply to the invitation note before the full introduction is sent.
-                // Record that note as the first contact so the reply is analyzed instead of sending a duplicate introduction.
                 var initial = await messages.FindOutgoingAsync(enrollment.Id, MessageKind.Initial, ct);
                 if (initial is null || initial.Delivery == DeliveryStatus.Pending)
                 {

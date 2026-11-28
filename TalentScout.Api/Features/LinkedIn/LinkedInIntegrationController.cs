@@ -21,9 +21,9 @@ public sealed class LinkedInIntegrationController(
     GetLinkedInLocationsHandler getLocations) : ControllerBase
 {
     [HttpGet]
-    public Result<LinkedInIntegrationStatusResponse> GetStatus()
+    public Task<Result<LinkedInIntegrationStatusResponse>> GetStatus(CancellationToken ct)
     {
-        return getStatus.Handle();
+        return getStatus.HandleAsync(ct);
     }
 
     [HttpGet("accounts")]
@@ -33,9 +33,9 @@ public sealed class LinkedInIntegrationController(
     }
 
     [HttpGet("locations")]
-    public Task<Result<List<LinkedInSearchLocation>>> Locations([FromQuery] string query, CancellationToken ct)
+    public Task<Result<List<LinkedInSearchLocation>>> Locations([FromQuery] string query, [FromQuery] Guid? connectionId, CancellationToken ct)
     {
-        return getLocations.HandleAsync(query, ct);
+        return getLocations.HandleAsync(query, connectionId, ct);
     }
 
     [HttpPost("profiles/import")]

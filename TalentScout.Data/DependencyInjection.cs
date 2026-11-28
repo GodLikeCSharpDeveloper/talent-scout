@@ -11,14 +11,18 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddData(this IServiceCollection services, IConfiguration configuration)
     {
+        services.AddScoped<WorkspaceScope>();
         var connection = configuration.GetConnectionString("Database");
         if (string.IsNullOrWhiteSpace(connection))
             connection = (configuration.GetSection("Database").Get<DatabaseOptions>() ?? new DatabaseOptions()).ToConnectionString();
         services.AddDbContext<AppDbContext>((provider, options) => options.UseNpgsql(connection).AddInterceptors(provider.GetServices<ISaveChangesInterceptor>()));
         services.AddScoped<ISearchBatchRepository, SearchBatchRepository>();
         services.AddScoped<ILinkedInConversationRepository, LinkedInConversationRepository>();
+        services.AddScoped<ILinkedInAccountRestrictionRepository, LinkedInAccountRestrictionRepository>();
         services.AddScoped<ILinkedInWebhookRepository, LinkedInWebhookRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
+        services.AddScoped<IIdentityRepository, IdentityRepository>();
+        services.AddScoped<IIntegrationConnectionRepository, IntegrationConnectionRepository>();
         services.AddScoped<ICampaignRepository, CampaignRepository>();
         services.AddScoped<ILocationCacheRepository, LocationCacheRepository>();
         services.AddScoped<ICandidateRepository, CandidateRepository>();

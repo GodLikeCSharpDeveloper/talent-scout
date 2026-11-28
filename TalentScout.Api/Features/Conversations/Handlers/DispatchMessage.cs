@@ -1,4 +1,5 @@
 using FluentValidation;
+using TalentScout.Api.Features.Connections;
 using TalentScout.Api.Features.Pipeline;
 using TalentScout.Api.Integrations.LinkedIn.Abstractions;
 using TalentScout.Api.Integrations.LinkedIn.Models;
@@ -8,21 +9,23 @@ using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Conversations.Handlers;
 
-public sealed class MessageDispatcher(IEnrollmentRepository enrollments, IMessageRepository messages, IAuditRepository audit, IUnitOfWork unitOfWork, ILinkedInGateway linkedIn, IOptions<PipelineOptions> options, ILogger<MessageDispatcher> logger, IValidator<SentMessage> validator, ILinkedInConversationRepository conversations, ILinkedInContacts contacts, IOptions<LinkedInOptions> linkedInOptions)
+public sealed class MessageDispatcher(LinkedInAccountContext accounts, IEnrollmentRepository enrollments, IMessageRepository messages, IAuditRepository audit, IUnitOfWork unitOfWork, ILinkedInGateway linkedIn, IOptions<PipelineOptions> options, ILogger<MessageDispatcher> logger, IValidator<SentMessage> validator, ILinkedInConversationRepository conversations, ILinkedInContacts contacts, IOptions<LinkedInOptions> linkedInOptions, ILinkedInAccountHealth health)
 {
     public async Task DispatchAsync(Enrollment enrollment, Message message, CancellationToken ct)
     {
-        // Configuration errors have no side effect and must not claim a delivery attempt.
+        await accounts.SelectCampaignAsync(enrollment.Campaign, ct);
         if (!linkedInOptions.Value.IsConfigured)
             throw new ApiException(503, "LinkedIn provider is not configured.");
 
         if (message.Delivery != DeliveryStatus.Pending)
             return;
 
+        await health.GuardAsync(LinkedInRestrictionScope.Messages, ct);
+
         LinkedInConversation? conversation = null;
-        if (!string.IsNullOrWhiteSpace(linkedInOptions.Value.AccountId))
+        if (!string.IsNullOrWhiteSpace(await accounts.GetIdAsync(ct)))
         {
-            var accountId = linkedInOptions.Value.AccountId;
+            var accountId = await accounts.GetIdAsync(ct);
             conversation = await conversations.ReserveAsync(enrollment.Id, accountId, enrollment.Candidate.ExternalId, ct);
 
             if (conversation.EnrollmentId != enrollment.Id || conversation.AccountId != accountId)
@@ -68,7 +71,6 @@ public sealed class MessageDispatcher(IEnrollmentRepository enrollments, IMessag
             message.ExternalId = sent.ExternalId.Trim();
             message.Delivery = DeliveryStatus.Sent;
             message.SentAt = DateTimeOffset.UtcNow;
-            // Reload to preserve any reply or booking that arrived while the request was in flight.
             await enrollments.ReloadAsync(enrollment, ct);
             if (message.Kind == MessageKind.Initial)
             {
@@ -89,13 +91,16 @@ public sealed class MessageDispatcher(IEnrollmentRepository enrollments, IMessag
         catch (Exception exception)
         {
             logger.LogWarning("Delivery outcome is unknown for message {MessageId}; exception type {ExceptionType}. No automatic retry.", message.Id, exception.GetType().Name);
-            // Sending also remains non-retryable if this recovery write fails or the process dies.
             unitOfWork.Clear();
             await messages.MarkDeliveryUnknownAsync(message.Id, CancellationToken.None);
             audit.Add(enrollment.CampaignId, enrollment.Id, "DeliveryOutcomeUnknown", message.Id.ToString());
             await unitOfWork.SaveChangesAsync(CancellationToken.None);
 
-            throw new ApiException(503, "Delivery outcome is unknown. Reconcile with the provider before taking further action.");
+            throw new ApiException(
+                503,
+                (exception is ApiException ? exception.Message + " " : "") +
+                "Delivery outcome is unknown. Reconcile with the provider before taking further action.",
+                (exception as ApiException)?.RetryAt);
         }
     }
 }

@@ -7,15 +7,27 @@ using TalentScout.Api.Integrations.LinkedIn.Providers.Unipile.Models;
 namespace TalentScout.Api.Integrations.LinkedIn.Providers.Unipile.Adapters;
 
 public sealed class UnipileLinkedInGateway(
+    ILinkedInAccount accounts,
     IUnipileSearchApi search,
     IUnipileMessagingApi messaging,
-    IOptions<LinkedInOptions> options) : ILinkedInGateway
+    IOptions<LinkedInOptions> options,
+    IUnipileProfilesApi profiles) : ILinkedInGateway
 {
     public async Task<ProfileSearchResult> SearchAsync(ProfileSearch request, CancellationToken ct)
     {
+        if (!string.IsNullOrWhiteSpace(options.Value.TestProfileIdentifier))
+        {
+            var profile = await profiles.GetAsync(await accounts.GetIdAsync(ct), options.Value.TestProfileIdentifier, ct);
+
+            if (string.IsNullOrWhiteSpace(profile.ProviderId))
+                throw new ApiException(502, "Unipile did not resolve the test profile identifier.");
+
+            return new ProfileSearchResult([new LinkedInProfileReference(profile.ProviderId)], null);
+        }
+
         var page = await search.SearchAsync(
             new UnipilePeopleSearchRequest(
-                options.Value.AccountId,
+                await accounts.GetIdAsync(ct),
                 request.Query,
                 request.LocationIds,
                 request.Limit,
@@ -34,7 +46,7 @@ public sealed class UnipileLinkedInGateway(
     {
         var result = await messaging.SendAsync(
             new UnipileSendMessageRequest(
-                options.Value.AccountId,
+                await accounts.GetIdAsync(ct),
                 message.RecipientId,
                 message.Text,
                 message.ChatId,
@@ -45,6 +57,6 @@ public sealed class UnipileLinkedInGateway(
         if (string.IsNullOrWhiteSpace(result.MessageId) || string.IsNullOrWhiteSpace(chatId))
             throw new ApiException(502, "Unipile did not confirm the message and chat identifiers.");
 
-        return new SentMessage(UnipileIdentifiers.Message(options.Value.AccountId, result.MessageId), chatId);
+        return new SentMessage(UnipileIdentifiers.Message(await accounts.GetIdAsync(ct), result.MessageId), chatId);
     }
 }

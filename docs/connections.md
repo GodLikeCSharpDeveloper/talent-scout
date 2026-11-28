@@ -1,0 +1,65 @@
+# Подключения аккаунтов
+
+Настройки → Connected accounts → Connect LinkedIn / Connect Calendly. Можно подключить несколько аккаунтов и выбрать отправителя LinkedIn и календарь в каждой кампании. Подключения принадлежат кабинету пользователя, вошедшего через LinkedIn.
+
+## Вход и обязательное подключение Unipile
+
+1. `POST /api/auth/linkedin/start` → Sign In with LinkedIn (OpenID Connect) → `GET /api/auth/callback/linkedin` → `POST /api/auth/session/exchange` (PKCE) выдаёт session token. Ответ содержит `linkedInConnected` / `linkedInConnectionRequired`.
+2. Пока у пользователя нет LinkedIn-подключения Unipile (любой статус, кроме `Disconnected`; `NeedsReconnect` при сбое провайдера кабинет не блокирует), все запросы с Bearer-сессией отклоняются `403` с `code: "linkedin_connection_required"`. Доступны только `/api/auth/*`, `GET /api/connections`, `POST /api/connections/linkedin/connect` и `POST /api/realtime/ticket`.
+3. UI сразу после входа запускает `POST /api/connections/linkedin/connect` (Hosted Auth Unipile). После callback Unipile кабинет открывается. Если аккаунт позже отключён, гейт снова требует переподключения.
+
+Настройки LinkedIn OpenID-приложения, `PUBLIC_API_URL` и Unipile проверяются непосредственно при запуске входа. Если их не хватает, сервер возвращает понятную ошибку. Режим `X-Api-Key` (`ALLOW_LEGACY_API_KEY=true`) — только для разработки, гейт на него не распространяется.
+
+## Однократная настройка приложения
+
+В `.env` остаются **реквизиты приложения**, а не персональные реквизиты рекрутеров:
+
+```dotenv
+PUBLIC_API_URL=https://your-public-api.example
+LINKEDIN_CLIENT_ID=<Client ID приложения LinkedIn с продуктом Sign In with LinkedIn using OpenID Connect>
+LINKEDIN_CLIENT_SECRET=<Client Secret>
+LINKEDIN_BASE_URL=https://your-unipile-dsn.example:15444
+LINKEDIN_API_KEY=<ключ приложения Unipile>
+LINKEDIN_WEBHOOK_SECRET=<отдельный случайный секрет минимум 32 символа>
+CALENDLY_CLIENT_ID=<OAuth client ID>
+CALENDLY_CLIENT_SECRET=<OAuth client secret>
+SCHEDULING_WEBHOOK_SIGNING_KEY=<webhook signing key OAuth-приложения Calendly>
+```
+
+В LinkedIn Developer Portal добавить redirect URL `https://your-public-api.example/api/auth/callback/linkedin`, scopes `openid profile email`.
+
+В Calendly создать OAuth-приложение с redirect URI:
+
+```text
+https://your-public-api.example/api/connections/callback/calendly
+```
+
+Разрешения: `users:read scheduled_events:read webhooks:read webhooks:write`. Чтение подписок запрашивается явно через `webhooks:read`. Для локального API подходит текущий HTTPS-адрес ngrok, направленный на порт 5262. После смены адреса обновить `PUBLIC_API_URL` и redirect URI в Calendly, перезапустить API и переподключить Calendly, чтобы зарегистрировать webhook на новом URL. В UI API address может оставаться `http://localhost:5262`.
+
+`LINKEDIN_ACCOUNT_ID`, `SCHEDULING_API_KEY`, `SCHEDULING_WEBHOOK_URL`, `LINKEDIN_WEBHOOK_URL` и `INTERVIEW_URL` больше не нужны. Webhook URL вычисляются из `PUBLIC_API_URL`. Ссылка бронирования задаётся в кампании или берётся из профиля подключённого Calendly.
+
+## Потоки подключения
+
+* LinkedIn: защищённый запрос к бэку создаёт временную Hosted Auth ссылку Unipile. Отдельная вкладка провайдера проводит вход. Notify callback `POST /api/connections/callback/unipile?ticket=...` получает `status`, `account_id`, `name`. Бэк проверяет одноразовый ticket, соответствие name и реальный аккаунт через серверный API Unipile, затем сохраняет связь. Регистрация Unipile пользователю не нужна.
+* Calendly: отдельная вкладка OAuth, одноразовый state и PKCE S256. `GET /api/connections/callback/calendly` обменивает код на токены на сервере, получает профиль и регистрирует `invitee.created`. Access и refresh токены зашифрованы в БД, не возвращаются UI. Single-use refresh сериализован PostgreSQL advisory lock; новые токены сохраняются вместе. При отказе или неоднозначном результате refresh старые токены очищаются, аккаунт требует переподключения.
+* Расширение запускает Chrome Identity Web Auth Flow. После сохранения на бэке callback перенаправляет на проверенный `https://<extension-id>.chromiumapp.org/connections-complete` с одноразовым state и результатом; окно входа закрывается, кабинет обновляется. Calendly redirect URI остаётся адресом API, токены расширению не передаются. Unipile success redirect ожидает сохранения notify webhook перед возвратом. В UI подключение также обновляется через SignalR или периодический refetch. Состояния: Connected, Disconnected, NeedsReconnect, WebhookError. Ошибка регистрации webhook не отображается как готовое подключение.
+
+Unipile подписки messaging/users/account_status охватывают текущие и будущие аккаунты приложения. Входящие события принимаются только для аккаунтов, привязанных к кабинету. Account-status webhook обновляет состояние соответствующего подключения. Ограничения и паузы отправки также принадлежат конкретному аккаунту.
+
+Отключение в UI запрещает отправку через это подключение и удаляет сохранённые токены Calendly. Оно не удаляет внешний аккаунт Unipile и подписки других приложений. История сообщений сохраняется.
+
+## Хранение и совместимость
+
+`IntegrationConnections`: provider/external ID с уникальным индексом, имя, состояние и зашифрованные OAuth-токены. `IntegrationLogins`: хеш одноразового ticket, срок действия 15 минут, зашифрованный PKCE verifier и факт использования. Сырые ticket в БД не сохраняются. Просроченные записи очищаются при начале следующего подключения.
+
+`Campaign.LinkedInConnectionId` и `Campaign.CalendlyConnectionId` задают аккаунты кампании. При единственном подключении оно выбирается автоматически. Существующую переписку нельзя переключить на другого отправителя. Calendly нельзя сменить после подготовки персональной ссылки. Вебхук бронирования проверяет подпись, персональный токен и принадлежность встречи выбранному пользователю Calendly.
+
+Миграция `AddIntegrationConnections` восстанавливает уже использованные LinkedIn ID из сохранённых диалогов и связывает кампании, если отправитель однозначен. Аккаунты без истории подключаются через UI.
+
+Compose сохраняет ключи ASP.NET Data Protection в `integration-keys`. При резервном копировании сохранять и БД, и этот volume. Несколько API-инстансов должны использовать одно хранилище ключей и одинаковый application name. Потеря ключей потребует повторного подключения Calendly.
+
+Проверки используют тестовый PostgreSQL и локальные HTTP-ответы по документации провайдеров. Реальный вход пользователя и реальные OAuth-реквизиты проверяются отдельно после настройки приложения.
+
+Источники: [Unipile Hosted Auth](https://developer.unipile.com/docs/hosted-auth), [Calendly OAuth/PKCE](https://developer.calendly.com/docs/authentication/creating-an-oauth-app), [Calendly refresh rotation](https://developer.calendly.com/docs/authentication/refresh-token-rotation-guide).
+
+После обновления manifest нужно перезагрузить расширение: добавлено разрешение `identity`. Миграция `AddExtensionLoginReturn` сохраняет разрешённый return URL конкретной попытки входа и текст ошибки подключения. Ошибки Calendly показывают путь API, HTTP-код и сообщение провайдера; отказ webhook не выдаётся за успешный вход.

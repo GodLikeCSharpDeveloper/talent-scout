@@ -82,3 +82,20 @@ Candidate rows expose a computed `linkedInStatus`: NotStarted, Sending, Pending,
 ## Database query indexes
 
 `AddWorkspaceQueryIndexes` adds four ordinary B-tree indexes: `Enrollments(Status, NextContactAt)` for worker queues, `LinkedInConversations(AccountId, NextSynchronizationAt)` for due synchronization, `Messages(EnrollmentId, CreatedAt, Id)` for all message kinds/history/pagination, and `AuditEvents(EnrollmentId, OccurredAt)` for per-candidate failure lookups. Existing unique external-ID, campaign/candidate and account/conversation indexes retain duplicate protection. No data rewrite or additional status table is introduced. Computed LinkedIn-status sorting runs in SQL before paging; it cannot be covered by a single ordinary index across the related tables.
+
+## Local single-profile flow test
+
+In Development, set `LINKEDIN_TEST_PROFILE_IDENTIFIER` in the local `.env` to a public LinkedIn identifier (the part after `/in/`, without URL query parameters). The Compose development override maps it to `LinkedIn:TestProfileIdentifier`. Restart the API from Visual Studio/Compose for the setting to take effect. Each new search then returns only that profile, resolving its actual provider ID through Unipile instead of calling people search. Search keywords and location do not filter this fixed result. AI assessment, approval rules, connection requests and messages continue using real integrations. Existing campaign enrollments remain deduplicated; use a new campaign for a fresh flow. Clear the value and restart to restore ordinary search. The setting is rejected outside Development.
+
+## Unipile webhook media-type compatibility
+
+Both webhook sources use the authenticated `/api/webhooks/unipile` endpoint. Registrations explicitly include `Content-Type: application/json` as well as `X-Unipile-Secret`. Existing API-created Unipile registrations may deliver a raw JSON object with `application/x-www-form-urlencoded`; the endpoint accepts and validates that JSON after the secret check, without treating the body as form fields. Malformed JSON remains 400, missing/incorrect secrets remain 401, and stable provider event IDs retain deduplication. Manual dashboard webhooks without the secret are separate registrations and are intentionally rejected; disable duplicate registrations rather than removing receiver authentication.
+
+
+## Connected accounts
+
+See [connections.md](connections.md) for application setup and callback routes. `GET /api/connections` lists safe connection metadata and per-account restrictions, never credentials. `POST /api/connections/LinkedIn/connect` or `/Calendly/connect` accepts `{ "reconnectId": null }` (or an existing connection UUID) and returns `{ "url": "https://..." }`. UI opens a separate provider tab and observes completion through SignalR/refetch. `POST /api/connections/{id}/disconnect` disables local use and erases Calendly tokens; it does not delete the provider's account or other applications' subscriptions.
+
+Campaign creation/update accepts nullable `linkedInConnectionId` and `calendlyConnectionId`. A single available connection is selected automatically; with multiple connections the campaign must select one before provider operations. Existing conversations cannot switch to another LinkedIn sender. After a Calendly link is prepared the account cannot be changed. Historical LinkedIn sending identities are backfilled from stored conversations by `AddIntegrationConnections`.
+
+Connection start accepts optional `returnUrl` from `chrome.identity.getRedirectURL("connections-complete")`, and returns `flowState` alongside `url`. Only HTTPS Chromium extension redirect hosts with a 32-character a–p extension ID and the exact completion path are accepted, without userinfo, query or fragment. Completion returns the same state and status to Identity API; no provider token is included. The extension checks the origin, path and state before displaying success.

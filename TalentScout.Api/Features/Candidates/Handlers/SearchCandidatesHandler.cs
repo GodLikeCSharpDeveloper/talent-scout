@@ -1,3 +1,4 @@
+using TalentScout.Api.Features.Connections;
 using Ardalis.Result;
 using Ardalis.Result.FluentValidation;
 using FluentValidation;
@@ -11,7 +12,7 @@ using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Candidates.Handlers;
 
-public sealed class SearchCandidatesHandler(
+public sealed class SearchCandidatesHandler(LinkedInAccountContext accounts,
     ICampaignRepository campaigns,
     ISearchBatchRepository batches,
     IAuditRepository audit,
@@ -39,6 +40,7 @@ public sealed class SearchCandidatesHandler(
         if (campaign.Status == CampaignStatus.Stopped)
             return Result<SearchCandidatesResponse>.Conflict("Campaign is stopped.");
 
+        await accounts.SelectCampaignAsync(campaign, ct);
         var batch = new CandidateSearchBatch { CampaignId = id, RequestedCount = request.Limit, NextCursor = request.Cursor };
         batches.Add(batch);
         await unitOfWork.SaveChangesAsync(ct);
@@ -144,7 +146,6 @@ public sealed class SearchCandidatesHandler(
         catch
         {
             await events.ProgressAsync(id, null, "Search", "Failed", ids.Count, batch.ScannedCount);
-            // Individual imports are durable. Record a partial failed batch without replaying failed tracked inserts.
             try
             {
                 unitOfWork.Clear();

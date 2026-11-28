@@ -13,4 +13,6 @@ public sealed record CreateCampaignRequest(
     bool AutoApproveCandidates = false,
     bool AutoApproveInterviewInvitations = false,
     string SystemPrompt = "",
-    string? LocationId = null);
+    string? LocationId = null,
+    Guid? LinkedInConnectionId = null,
+    Guid? CalendlyConnectionId = null);

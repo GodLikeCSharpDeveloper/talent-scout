@@ -23,6 +23,15 @@ public sealed class UnitOfWork(AppDbContext db) : IUnitOfWork
         }
     }
 
+    public async Task<IDataTransaction> BeginTransactionAsync(CancellationToken ct) => new DataTransaction(await db.Database.BeginTransactionAsync(ct));
+
+    private sealed class DataTransaction(Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction) : IDataTransaction
+    {
+        public Task CommitAsync(CancellationToken ct) => transaction.CommitAsync(ct);
+        public Task RollbackAsync(CancellationToken ct) => transaction.RollbackAsync(ct);
+        public ValueTask DisposeAsync() => transaction.DisposeAsync();
+    }
+
     public void Clear()
     {
         db.ChangeTracker.Clear();

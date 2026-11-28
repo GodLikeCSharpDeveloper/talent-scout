@@ -2,12 +2,13 @@ using Ardalis.Result;
 using Ardalis.Result.FluentValidation;
 using FluentValidation;
 using TalentScout.Api.Features.Campaigns.Requests;
+using TalentScout.Api.Features.Connections;
 using TalentScout.Data.Entities;
 using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Campaigns.Handlers;
 
-public sealed class UpdateCampaignHandler(ICampaignRepository campaigns, IAuditRepository audit, IUnitOfWork unitOfWork, IValidator<CreateCampaignRequest> validator)
+public sealed class UpdateCampaignHandler(CampaignConnections connections, ICampaignRepository campaigns, IAuditRepository audit, IUnitOfWork unitOfWork, IValidator<CreateCampaignRequest> validator)
 {
     public async Task<Result<Campaign>> HandleAsync(Guid id, CreateCampaignRequest request, CancellationToken ct)
     {
@@ -23,6 +24,7 @@ public sealed class UpdateCampaignHandler(ICampaignRepository campaigns, IAuditR
         if (c.Status is not (CampaignStatus.Draft or CampaignStatus.Paused))
             return Result<Campaign>.Conflict("Pause the campaign before editing. Stopped campaigns cannot be edited.");
 
+        await connections.AssignAsync(c, request.LinkedInConnectionId, request.CalendlyConnectionId, ct);
         c.Name = request.Name.Trim();
         c.JobTitle = request.JobTitle.Trim();
         c.Description = request.Description.Trim();

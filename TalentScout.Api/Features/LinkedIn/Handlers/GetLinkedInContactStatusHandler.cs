@@ -1,4 +1,5 @@
 using Ardalis.Result;
+using TalentScout.Api.Features.Connections;
 using TalentScout.Api.Integrations.LinkedIn.Abstractions;
 using TalentScout.Api.Integrations.LinkedIn.Models;
 using TalentScout.Api.Integrations.LinkedIn.Options;
@@ -7,7 +8,7 @@ using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.LinkedIn.Handlers;
 
-public sealed class GetLinkedInContactStatusHandler(IEnrollmentRepository enrollments, IOptions<LinkedInOptions> options, ILinkedInContacts contacts, ILinkedInConversationRepository conversations, IUnitOfWork unitOfWork)
+public sealed class GetLinkedInContactStatusHandler(LinkedInAccountContext accounts, IEnrollmentRepository enrollments, IOptions<LinkedInOptions> options, ILinkedInContacts contacts, ILinkedInConversationRepository conversations, IUnitOfWork unitOfWork)
 {
     public async Task<Result<LinkedInContactStatus>> HandleAsync(Guid id, CancellationToken ct)
     {
@@ -19,6 +20,8 @@ public sealed class GetLinkedInContactStatusHandler(IEnrollmentRepository enroll
         if (enrollment is null)
             return Result<LinkedInContactStatus>.NotFound("Enrollment was not found.");
 
+        await accounts.SelectCampaignAsync(enrollment.Campaign, ct);
+
         var status = await contacts.GetStatusAsync(enrollment.Candidate.ExternalId, ct);
         var conversation = await conversations.FindForEnrollmentAsync(id, ct);
         if (conversation?.ConnectionConfirmedAt is not null)
@@ -28,7 +31,7 @@ public sealed class GetLinkedInContactStatusHandler(IEnrollmentRepository enroll
             if (status.Connected && conversation.ConnectionConfirmedAt is null)
                 conversation.ConnectionConfirmedAt = DateTimeOffset.UtcNow;
             if (status.Connected)
-                conversation.ConnectionState = "Connected";
+                conversation.ConnectionState = LinkedInConnectionState.Connected;
             if (status.CanMessage && enrollment.NextContactAt is not null)
                 enrollment.NextContactAt = null;
             await unitOfWork.SaveChangesAsync(ct);
@@ -37,7 +40,7 @@ public sealed class GetLinkedInContactStatusHandler(IEnrollmentRepository enroll
         return Result<LinkedInContactStatus>.Success(
             status with
             {
-                InvitationPending = !status.Connected && (status.InvitationPending || (conversation?.ConnectionState is not ("Inactive" or "Declined" or "Withdrawn") && conversation?.ConnectionRequestDelivery == DeliveryStatus.Sent)),
+                InvitationPending = !status.Connected && (status.InvitationPending || (conversation?.ConnectionState.IsClosed() != true && conversation?.ConnectionRequestDelivery == DeliveryStatus.Sent)),
                 ConnectionRequestDelivery = conversation?.ConnectionRequestDelivery
             });
     }

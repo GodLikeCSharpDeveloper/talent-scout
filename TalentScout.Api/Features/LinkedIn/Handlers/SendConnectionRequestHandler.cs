@@ -1,6 +1,7 @@
 using Ardalis.Result;
 using Ardalis.Result.FluentValidation;
 using FluentValidation;
+using TalentScout.Api.Features.Connections;
 using TalentScout.Api.Features.LinkedIn.Requests;
 using TalentScout.Api.Features.LinkedIn.Responses;
 using TalentScout.Api.Features.Pipeline;
@@ -15,6 +16,7 @@ using TalentScout.Data.Repositories;
 namespace TalentScout.Api.Features.LinkedIn.Handlers;
 
 public sealed class SendConnectionRequestHandler(
+    LinkedInAccountContext accounts,
     IEnrollmentRepository enrollments,
     ILinkedInConversationRepository conversations,
     IOptions<LinkedInOptions> options,
@@ -24,7 +26,8 @@ public sealed class SendConnectionRequestHandler(
     IRecruitmentAi ai,
     IUnitOfWork unitOfWork,
     IAuditRepository audit,
-    IOptions<PipelineOptions> pipeline)
+    IOptions<PipelineOptions> pipeline,
+    ILinkedInAccountHealth health)
 {
     public async Task<Result<LinkedInConversationResponse>> HandleAsync(Guid id, SendConnectionRequest request, CancellationToken ct)
     {
@@ -39,19 +42,23 @@ public sealed class SendConnectionRequestHandler(
 
         if (enrollment is null)
             return Result<LinkedInConversationResponse>.NotFound("Enrollment was not found.");
+
+        await accounts.SelectCampaignAsync(enrollment.Campaign, ct);
+        await health.GuardAsync(LinkedInRestrictionScope.Invitations, ct);
+
         if (enrollment.Campaign.Status is CampaignStatus.Paused or CampaignStatus.Stopped ||
             enrollment.Status != CandidateStatus.Screened || enrollment.ApprovalStatus == OutreachApprovalStatus.Excluded ||
             (!enrollment.Campaign.AutoApproveCandidates && enrollment.ApprovalStatus != OutreachApprovalStatus.Approved))
             return Result<LinkedInConversationResponse>.Conflict("Approve this screened candidate before sending a connection request.");
 
-        var conversation = await conversations.ReserveAsync(id, options.Value.AccountId, enrollment.Candidate.ExternalId, ct);
+        var conversation = await conversations.ReserveAsync(id, await accounts.GetIdAsync(ct), enrollment.Candidate.ExternalId, ct);
 
-        if (conversation.EnrollmentId != id || conversation.AccountId != options.Value.AccountId)
+        if (conversation.EnrollmentId != id || conversation.AccountId != await accounts.GetIdAsync(ct))
             return Result<LinkedInConversationResponse>.Conflict("This candidate's LinkedIn conversation belongs to another campaign.");
 
         var status = await contacts.GetStatusAsync(enrollment.Candidate.ExternalId, ct);
 
-        if (conversation.ConnectionState is "Declined" or "Withdrawn" or "Inactive" ||
+        if (conversation.ConnectionState.IsClosed() ||
             (!status.Connected && status.SentInvitationStatus == ConnectionInvitationStatus.Declined))
             return Result<LinkedInConversationResponse>.Conflict("Connection request cannot be resent. A confirmed withdrawal requires an explicit retry.");
 
@@ -91,21 +98,22 @@ public sealed class SendConnectionRequestHandler(
         {
             var invitationId = await contacts.SendInvitationAsync(enrollment.Candidate.ExternalId, conversation.ConnectionNote, ct);
             await conversations.CompleteInvitationAsync(conversation.Id, invitationId, DeliveryStatus.Sent, CancellationToken.None);
-            conversation.ConnectionState = "Pending";
+            conversation.ConnectionState = LinkedInConnectionState.Pending;
             audit.Add(enrollment.CampaignId, id, "LinkedInConnectionRequestSent", conversation.ConnectionNote ?? "");
             await unitOfWork.SaveChangesAsync(CancellationToken.None);
         }
         catch (Exception exception)
         {
             await conversations.CompleteInvitationAsync(conversation.Id, null, DeliveryStatus.Unknown, CancellationToken.None);
-            conversation.ConnectionState = "ActionRequired";
+            conversation.ConnectionState = LinkedInConnectionState.ActionRequired;
             var reason = exception is ApiException ? exception.Message : "Check LinkedIn before retrying.";
             audit.Add(enrollment.CampaignId, id, "LinkedInConnectionRequestUnknown", reason);
             await unitOfWork.SaveChangesAsync(CancellationToken.None);
 
             throw new ApiException(
                 exception is ApiException provider ? provider.Status : 503,
-                $"{reason} Connection request delivery is not confirmed; no automatic retry.");
+                $"{reason} Connection request delivery is not confirmed; no automatic retry.",
+                (exception as ApiException)?.RetryAt);
         }
 
         return await getConversation.HandleAsync(id, ct);

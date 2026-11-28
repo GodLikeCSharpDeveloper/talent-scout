@@ -1,19 +1,18 @@
 using FluentValidation;
 using TalentScout.Api.Integrations.LinkedIn.Abstractions;
 using TalentScout.Api.Integrations.LinkedIn.Models;
-using TalentScout.Api.Integrations.LinkedIn.Options;
 using TalentScout.Api.Integrations.LinkedIn.Providers.Unipile.Api;
 
 namespace TalentScout.Api.Integrations.LinkedIn.Providers.Unipile.Adapters;
 
 public sealed class UnipileProfilesAdapter(
+    ILinkedInAccount accounts,
     IUnipileProfilesApi profiles,
-    IOptions<LinkedInOptions> options,
     IValidator<CandidateProfile> validator) : ILinkedInProfiles
 {
     public async Task<CandidateProfile> GetProfileAsync(string identifier, CancellationToken ct)
     {
-        var profile = await profiles.GetAsync(options.Value.AccountId, identifier, ct);
+        var profile = await profiles.GetAsync(await accounts.GetIdAsync(ct), identifier, ct);
         var url = profile.PublicProfileUrl;
         if (string.IsNullOrWhiteSpace(url) && !string.IsNullOrWhiteSpace(profile.PublicIdentifier))
             url = "https://www.linkedin.com/in/" + Uri.EscapeDataString(profile.PublicIdentifier);

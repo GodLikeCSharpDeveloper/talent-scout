@@ -33,6 +33,7 @@ public sealed class Enrollment
     public string? Assessment { get; set; }
     public bool HasSentInitialMessage { get; set; }
     public bool HasSentInvitation { get; set; }
+    public Guid? InterviewBookingToken { get; set; }
     public DateTimeOffset? NextContactAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public Guid Version { get; set; } = Guid.NewGuid();

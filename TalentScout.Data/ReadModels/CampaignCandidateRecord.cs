@@ -23,9 +23,11 @@ public sealed record CampaignCandidateRecord
     public string? ProfileUrl { get; init; }
     public string? ProviderChatId { get; init; }
     public DeliveryStatus? ConnectionRequestDelivery { get; init; }
-    public string? ConnectionState { get; init; }
+    public LinkedInConnectionState? ConnectionState { get; init; }
     public DateTimeOffset? LastSynchronizedAt { get; init; }
     public string? SynchronizationError { get; init; }
     public bool RetryRequiresConfirmation { get; init; }
     public LinkedInOutreachStatus LinkedInStatus { get; init; }
+    public DateTimeOffset? InterviewStartsAt { get; init; }
+    public DateTimeOffset? InterviewEndsAt { get; init; }
 }

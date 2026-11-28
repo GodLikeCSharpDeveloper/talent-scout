@@ -88,7 +88,7 @@ public sealed partial class RecruitmentTests
         await socket.SendAsync(Encoding.UTF8.GetBytes("{\"protocol\":\"json\",\"version\":1}\u001e"), WebSocketMessageType.Text, true, CancellationToken.None);
         var buffer = new byte[16_384];
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await socket.ReceiveAsync(buffer, deadline.Token); // SignalR handshake.
+        await socket.ReceiveAsync(buffer, deadline.Token);
         await SetupAsync(client);
         var message = "";
         while (!message.Contains("WorkspaceChanged"))

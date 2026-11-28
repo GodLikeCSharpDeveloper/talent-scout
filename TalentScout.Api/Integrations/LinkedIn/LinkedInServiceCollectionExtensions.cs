@@ -1,4 +1,6 @@
 using FluentValidation;
+using Microsoft.AspNetCore.DataProtection;
+using TalentScout.Api.Features.Connections;
 using TalentScout.Api.Integrations.LinkedIn.Abstractions;
 using TalentScout.Api.Integrations.LinkedIn.Models;
 using TalentScout.Api.Integrations.LinkedIn.Options;
@@ -16,16 +18,28 @@ public static class LinkedInServiceCollectionExtensions
     {
         services.AddOptions<LinkedInOptions>().Bind(configuration.GetSection("LinkedIn"))
             .Validate(x => x.Provider is "Disabled" or "Unipile", "LinkedIn:Provider must be Disabled or Unipile.")
+            .Validate<IHostEnvironment>(
+                (x, environment) => string.IsNullOrWhiteSpace(x.TestProfileIdentifier) || environment.IsDevelopment(),
+                "LinkedIn:TestProfileIdentifier is only allowed in Development.")
+            .Validate(
+                x => string.IsNullOrWhiteSpace(x.TestProfileIdentifier) ||
+                     (x.TestProfileIdentifier.Length <= 300 && x.TestProfileIdentifier.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')),
+                "LinkedIn:TestProfileIdentifier must be the public profile identifier, without a URL or query parameters.")
             .Validate(
                 x => !x.IsConfigured || (Uri.TryCreate(x.BaseUrl, UriKind.Absolute, out var uri) &&
                                          uri.Scheme == Uri.UriSchemeHttps && string.IsNullOrEmpty(uri.UserInfo) && uri.AbsolutePath == "/" &&
                                          string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment)),
                 "LinkedIn:BaseUrl must be the HTTPS Unipile DSN origin, without an API path.")
             .Validate(
-                x => !x.IsConfigured || (!string.IsNullOrWhiteSpace(x.AccountId) && x.WebhookSecret.Length >= 32),
-                "Configure LinkedIn:AccountId and a WebhookSecret of at least 32 characters.")
+                x => !x.IsConfigured || x.WebhookSecret.Length >= 32,
+                "Configure a LinkedIn:WebhookSecret of at least 32 characters.")
             .ValidateOnStart();
-        services.AddDataProtection();
+        services.AddOptions<LinkedInOptions>().PostConfigure<IOptions<ConnectionOptions>>((x, options) =>
+        {
+            if (!string.IsNullOrWhiteSpace(options.Value.PublicBaseUrl))
+                x.WebhookUrl = options.Value.PublicBaseUrl.TrimEnd('/') + "/api/webhooks/unipile";
+        });
+        services.AddDataProtection().SetApplicationName("TalentScout");
         services.AddHttpClient<IUnipileHttpClient, UnipileHttpClient>((provider, http) =>
         {
             var settings = provider.GetRequiredService<IOptions<LinkedInOptions>>().Value;
@@ -42,6 +56,7 @@ public static class LinkedInServiceCollectionExtensions
         services.AddScoped<IUnipileProfilesApi, UnipileProfilesApi>();
         services.AddScoped<IUnipileMessagingApi, UnipileMessagingApi>();
         services.AddScoped<IUnipileAdministrationApi, UnipileAdministrationApi>();
+        services.AddScoped<ILinkedInAccountAuthentication, UnipileAccountAuthentication>();
         services.AddScoped<ILinkedInAdministration, UnipileAdministrationAdapter>();
         services.AddScoped<DisabledLinkedInGateway>();
         var configured = configuration["LinkedIn:Provider"] == "Unipile" && !string.IsNullOrWhiteSpace(configuration["LinkedIn:ApiKey"]);

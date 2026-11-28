@@ -6,11 +6,26 @@ namespace TalentScout.Data.Repositories;
 
 public sealed class LinkedInConversationRepository(AppDbContext db) : ILinkedInConversationRepository
 {
-    public Task<List<Guid>> GetSynchronizationIdsAsync(string accountId, int limit, CancellationToken ct)
+    public Task DeferSynchronizationAsync(Guid enrollmentId, DateTimeOffset next, string error, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
 
-        return db.LinkedInConversations.AsNoTracking().Where(x => x.AccountId == accountId &&
+        return db.LinkedInConversations.Where(x => x.EnrollmentId == enrollmentId &&
+                                                   (x.SynchronizationLeaseUntil == null || x.SynchronizationLeaseUntil <= now))
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(
+                        x => x.NextSynchronizationAt,
+                        x => x.NextSynchronizationAt == null || x.NextSynchronizationAt < next ? next : x.NextSynchronizationAt)
+                    .SetProperty(x => x.SynchronizationError, error),
+                ct);
+    }
+
+    public Task<List<Guid>> GetSynchronizationIdsAsync(string? accountId, int limit, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+
+        return db.LinkedInConversations.AsNoTracking().Where(x => (accountId == null || x.AccountId == accountId) &&
+                                                                  db.IntegrationConnections.Any(c => c.Provider == IntegrationProvider.LinkedIn && c.Status == IntegrationStatus.Connected && c.ExternalId == x.AccountId) &&
                                                                   (x.NextSynchronizationAt == null || x.NextSynchronizationAt <= now) &&
                                                                   (x.SynchronizationLeaseUntil == null || x.SynchronizationLeaseUntil <= now))
             .OrderBy(x => x.NextSynchronizationAt ?? x.CreatedAt).ThenBy(x => x.Id).Take(limit).Select(x => x.EnrollmentId).ToListAsync(ct);
@@ -44,12 +59,12 @@ public sealed class LinkedInConversationRepository(AppDbContext db) : ILinkedInC
     public async Task<bool> ResetInvitationForRetryAsync(Guid id, CancellationToken ct)
     {
         var updated = await db.LinkedInConversations.Where(x => x.Id == id && x.SynchronizationLeaseUntil == null &&
-                                                                x.ConnectionState != "Declined" && x.ConnectionState != "Inactive" &&
-                                                                (x.ConnectionState == "Withdrawn" || x.ConnectionRequestDelivery == DeliveryStatus.Unknown || x.ConnectionRequestDelivery == DeliveryStatus.Sending))
+                                                                x.ConnectionState != LinkedInConnectionState.Declined && x.ConnectionState != LinkedInConnectionState.Inactive &&
+                                                                (x.ConnectionState == LinkedInConnectionState.Withdrawn || x.ConnectionRequestDelivery == DeliveryStatus.Unknown || x.ConnectionRequestDelivery == DeliveryStatus.Sending))
             .ExecuteUpdateAsync(
                 s => s.SetProperty(x => x.ConnectionRequestDelivery, (DeliveryStatus?)null)
                     .SetProperty(x => x.ConnectionRequestedAt, (DateTimeOffset?)null).SetProperty(x => x.InvitationId, (string?)null)
-                    .SetProperty(x => x.ConnectionState, "NotConnected").SetProperty(x => x.Version, Guid.NewGuid()),
+                    .SetProperty(x => x.ConnectionState, LinkedInConnectionState.NotConnected).SetProperty(x => x.Version, Guid.NewGuid()),
                 ct);
         var tracked = db.LinkedInConversations.Local.FirstOrDefault(x => x.Id == id);
         if (tracked is not null)
@@ -81,7 +96,7 @@ public sealed class LinkedInConversationRepository(AppDbContext db) : ILinkedInC
         await db.Database.ExecuteSqlInterpolatedAsync(
             $@"
             INSERT INTO ""LinkedInConversations"" (""Id"", ""EnrollmentId"", ""AccountId"", ""RecipientId"", ""CreatedAt"", ""Version"", ""ConnectionState"")
-            VALUES ({id}, {enrollmentId}, {accountId}, {recipientId}, {now}, {version}, {"Unknown"})
+            VALUES ({id}, {enrollmentId}, {accountId}, {recipientId}, {now}, {version}, {nameof(LinkedInConnectionState.Unknown)})
             ON CONFLICT DO NOTHING",
             ct);
 
@@ -109,8 +124,6 @@ public sealed class LinkedInConversationRepository(AppDbContext db) : ILinkedInC
 
         if (attempts >= dailyLimit)
             return false;
-
-        // Recheck approval under the campaign lock: pausing/rejecting during AI generation prevents sending.
         var enrollmentClaimed = await db.Enrollments.Where(x => x.Id == enrollment.Id && x.Version == enrollment.Version &&
                                                                 x.Status == CandidateStatus.Screened && !x.HasSentInitialMessage && x.ApprovalStatus != OutreachApprovalStatus.Excluded &&
                                                                 (x.Campaign.AutoApproveCandidates || (x.ApprovalStatus == OutreachApprovalStatus.Approved && x.OutreachStartedAt != null)))

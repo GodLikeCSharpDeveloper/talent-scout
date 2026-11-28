@@ -27,6 +27,8 @@ public sealed class CampaignRepository(AppDbContext db) : ICampaignRepository
         return db.Entry(campaign).ReloadAsync(ct);
     }
 
+    public Task<Guid?> GetOwnerIdAsync(Guid id, CancellationToken ct) => db.Campaigns.Where(x => x.Id == id).Select(x => (Guid?)x.OwnerId).SingleOrDefaultAsync(ct);
+
     public void Add(Campaign campaign)
     {
         db.Campaigns.Add(campaign);

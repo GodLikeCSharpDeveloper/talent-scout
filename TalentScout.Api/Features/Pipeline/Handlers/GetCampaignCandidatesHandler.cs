@@ -49,6 +49,8 @@ public sealed class GetCampaignCandidatesHandler(ICampaignRepository campaigns, 
                 x.LastSynchronizedAt,
                 x.SynchronizationError,
                 x.RetryRequiresConfirmation,
-                x.LinkedInStatus)).ToList());
+                x.LinkedInStatus,
+                x.InterviewStartsAt,
+                x.InterviewEndsAt)).ToList());
     }
 }

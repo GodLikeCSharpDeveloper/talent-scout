@@ -32,7 +32,7 @@ public sealed class DatabaseFixture : IAsyncLifetime
     }
 }
 
-public sealed class TestApi(string connectionString) : WebApplicationFactory<Program>
+public sealed class TestApi(string connectionString, Action<IServiceCollection>? configure = null) : WebApplicationFactory<Program>
 {
     public const string ApiKey = "integration-tests-only-key-32-characters";
     public TestLinkedIn LinkedIn { get; } = new();
@@ -43,11 +43,13 @@ public sealed class TestApi(string connectionString) : WebApplicationFactory<Pro
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:Database", connectionString);
         builder.UseSetting("Security:ApiKey", ApiKey);
+        builder.UseSetting("Security:AllowLegacyApiKey", "true");
         builder.UseSetting("Pipeline:WorkerEnabled", "false");
+        builder.UseSetting("Scheduling:WebhookSigningKey", "calendly-tests-signing-key-32-characters");
+        builder.UseSetting("Scheduling:WebhookUrl", "");
         builder.UseSetting("LinkedIn:Provider", "Unipile");
         builder.UseSetting("LinkedIn:BaseUrl", "https://unipile.invalid");
         builder.UseSetting("LinkedIn:ApiKey", "test-provider-key");
-        builder.UseSetting("LinkedIn:AccountId", "test-account");
         builder.UseSetting("LinkedIn:WebhookSecret", "test-webhook-secret-32-characters-only");
         builder.UseSetting("LinkedIn:WebhookUrl", "https://talentscout.invalid/api/webhooks/unipile");
         builder.ConfigureServices(services =>
@@ -68,15 +70,25 @@ public sealed class TestApi(string connectionString) : WebApplicationFactory<Pro
             services.AddSingleton<ILinkedInSearchParameters>(LinkedIn);
             services.AddSingleton<ILinkedInAdministration>(new TestLinkedInAdministration());
             services.AddSingleton<IRecruitmentAi>(Ai);
+            configure?.Invoke(services);
         });
     }
 
-    public Task<HttpClient> StartAsync()
+    public async Task<HttpClient> StartAsync()
     {
         var client = CreateClient();
         client.DefaultRequestHeaders.Add("X-Api-Key", ApiKey);
 
-        return Task.FromResult(client);
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        if (!await db.IntegrationConnections.AnyAsync(x => x.Provider == IntegrationProvider.LinkedIn && x.ExternalId == "test-account"))
+        {
+            db.IntegrationConnections.Add(new IntegrationConnection { Provider = IntegrationProvider.LinkedIn, ExternalId = "test-account", Name = "Test LinkedIn" });
+            db.IntegrationConnections.Add(new IntegrationConnection { Provider = IntegrationProvider.Calendly, ExternalId = "https://api.calendly.com/users/test", Name = "Test Calendly", SchedulingUrl = "https://calendly.com/test" });
+            await db.SaveChangesAsync();
+        }
+
+        return client;
     }
 
     public async Task ClearSendDelayAsync(Guid campaignId)

@@ -18,6 +18,8 @@ public enum LinkedInOutreachStatus
     Pending,
     Connected,
     Conversation,
+    InterviewLinkSent,
+    InterviewBooked,
     Withdrawn,
     Declined,
     Inactive,

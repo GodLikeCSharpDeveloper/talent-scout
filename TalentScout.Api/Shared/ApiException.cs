@@ -1,8 +1,9 @@
 namespace TalentScout.Api.Shared;
 
-public sealed class ApiException(int status, string message) : Exception(message)
+public sealed class ApiException(int status, string message, DateTimeOffset? retryAt = null) : Exception(message)
 {
     public int Status { get; } = status;
+    public DateTimeOffset? RetryAt { get; } = retryAt;
 
     public static ApiException NotFound(string name)
     {

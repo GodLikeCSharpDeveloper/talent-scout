@@ -23,7 +23,6 @@ public sealed partial class RecruitmentTests
         Assert.Equal("Updated requirements", app.Ai.LastVacancy!.Requirements);
         Assert.Equal("Updated instructions", app.Ai.LastVacancy.SystemPrompt);
         Assert.Empty(app.LinkedIn.Sent);
-        // Normal screen-profile remains idempotent; only the new explicit command reruns AI.
         (await client.PutAsJsonAsync($"/api/campaigns/{campaign}/status", new { status = "Active" })).EnsureSuccessStatusCode();
         Assert.Equal("Screened", await ScreenProfileAsync(client, enrollment));
         Assert.Equal(2, app.Ai.AssessmentCalls);

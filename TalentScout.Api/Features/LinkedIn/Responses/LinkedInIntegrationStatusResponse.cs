@@ -1,3 +1,5 @@
+using TalentScout.Data.Entities;
+
 namespace TalentScout.Api.Features.LinkedIn.Responses;
 
 public sealed record LinkedInIntegrationStatusResponse(
@@ -6,4 +8,5 @@ public sealed record LinkedInIntegrationStatusResponse(
     string ApiVersion,
     string? AccountId,
     bool UseInMail,
-    bool WebhookUrlConfigured);
+    bool WebhookUrlConfigured,
+    LinkedInAccountRestriction? AccountRestriction = null);

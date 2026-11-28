@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Ardalis.Result;
 using Ardalis.Result.AspNetCore;
 using Microsoft.AspNetCore.Mvc;
@@ -13,9 +14,23 @@ namespace TalentScout.Api.Features.LinkedIn;
 public sealed class UnipileWebhooksController(ReceiveUnipileWebhookHandler receive) : ControllerBase
 {
     [HttpPost]
+    [Consumes("application/json", "application/x-www-form-urlencoded")]
     [RequestSizeLimit(524288)]
-    public Task<Result<UnipileWebhookReceipt>> Receive(UnipileWebhookRequest request, CancellationToken ct)
+    public async Task<Result<UnipileWebhookReceipt>> Receive()
     {
-        return receive.HandleAsync(request, ct);
+        var ct = HttpContext.RequestAborted;
+        UnipileWebhookRequest? request;
+        try
+        {
+            request = await JsonSerializer.DeserializeAsync<UnipileWebhookRequest>(Request.Body, cancellationToken: ct);
+        }
+        catch (JsonException)
+        {
+            return Result<UnipileWebhookReceipt>.Invalid(new ValidationError("Body", "Webhook body must contain valid JSON."));
+        }
+
+        return request is null
+            ? Result<UnipileWebhookReceipt>.Invalid(new ValidationError("Body", "Webhook body must contain a JSON object."))
+            : await receive.HandleAsync(request, ct);
     }
 }

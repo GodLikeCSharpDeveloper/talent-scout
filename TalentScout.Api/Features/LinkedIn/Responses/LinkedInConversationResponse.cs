@@ -12,6 +12,6 @@ public sealed record LinkedInConversationResponse(
     string? InvitationId,
     DateTimeOffset? ConnectionConfirmedAt,
     string? ConnectionNote = null,
-    string ConnectionState = "Unknown",
+    LinkedInConnectionState ConnectionState = LinkedInConnectionState.Unknown,
     DateTimeOffset? LastSynchronizedAt = null,
     string? SynchronizationError = null);

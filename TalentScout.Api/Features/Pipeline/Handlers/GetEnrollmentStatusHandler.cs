@@ -4,7 +4,7 @@ using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Pipeline.Handlers;
 
-public sealed class GetEnrollmentStatusHandler(IEnrollmentRepository enrollments)
+public sealed class GetEnrollmentStatusHandler(IEnrollmentRepository enrollments, IInterviewRepository interviews)
 {
     public async Task<Result<EnrollmentStatusResponse>> HandleAsync(Guid id, CancellationToken ct)
     {
@@ -12,6 +12,8 @@ public sealed class GetEnrollmentStatusHandler(IEnrollmentRepository enrollments
 
         if (enrollment is null)
             return Result<EnrollmentStatusResponse>.NotFound("Enrollment was not found.");
+
+        var interview = await interviews.FindForEnrollmentAsync(id, ct);
 
         return Result<EnrollmentStatusResponse>.Success(
             new EnrollmentStatusResponse(
@@ -28,6 +30,8 @@ public sealed class GetEnrollmentStatusHandler(IEnrollmentRepository enrollments
                 enrollment.ApprovedAt,
                 enrollment.OutreachStartedAt,
                 enrollment.InvitationApprovalStatus,
-                enrollment.InvitationApprovedAt));
+                enrollment.InvitationApprovedAt,
+                interview?.StartsAt,
+                interview?.EndsAt));
     }
 }

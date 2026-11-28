@@ -120,7 +120,6 @@ public sealed partial class RecruitmentTests
         var (campaign, enrollment) = await InterestedAsync(client);
         (await client.PutAsJsonAsync($"/api/campaigns/{campaign}/approval-settings", new { autoApproveInterviewInvitations = true })).EnsureSuccessStatusCode();
         Assert.True(await IsScheduledAsync(app, enrollment));
-        // Campaign send interval makes the command prepare a durable Pending invitation.
         Assert.Equal("Interested", await SendInvitationAsync(client, enrollment));
         Assert.Single(app.LinkedIn.Sent);
         (await client.PutAsJsonAsync($"/api/campaigns/{campaign}/approval-settings", new { autoApproveInterviewInvitations = false })).EnsureSuccessStatusCode();
@@ -206,7 +205,6 @@ public sealed partial class RecruitmentTests
         else
         {
             await ScreenProfileAsync(client, enrollmentId);
-            // Hold the first message behind the campaign interval so it remains Pending.
             using var delayScope = app.Services.CreateScope();
             var campaigns = delayScope.ServiceProvider.GetRequiredService<ICampaignRepository>();
             var item = (await campaigns.FindAsync(campaign, CancellationToken.None))!;

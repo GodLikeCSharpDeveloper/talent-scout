@@ -28,12 +28,13 @@ public sealed class RegisterLinkedInWebhooksHandler(
         var existing = await GetExistingAsync(ct);
         var messaging = await EnsureRegisteredAsync(LinkedInWebhookKind.Messages, existing, ct);
         var relations = await EnsureRegisteredAsync(LinkedInWebhookKind.Connections, existing, ct);
+        var account = await EnsureRegisteredAsync(LinkedInWebhookKind.AccountStatus, existing, ct);
 
         return Result<LinkedInWebhookRegistration>.Success(
             new LinkedInWebhookRegistration(
                 messaging.Id,
                 settings.WebhookUrl,
-                messaging.Existing && relations.Existing,
+                messaging.Existing && relations.Existing && account.Existing,
                 relations.Id));
     }
 
@@ -61,7 +62,7 @@ public sealed class RegisterLinkedInWebhooksHandler(
         CancellationToken ct)
     {
         var settings = options.Value;
-        var name = $"TalentScout/{settings.AccountId}/{kind}";
+        var name = $"TalentScout/workspace/{kind}";
         var registered = existing.FirstOrDefault(x => x.Name == name && x.Url == settings.WebhookUrl);
 
         if (registered is not null)

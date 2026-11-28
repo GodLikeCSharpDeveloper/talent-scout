@@ -5,11 +5,11 @@ using TalentScout.Api.Integrations.LinkedIn.Providers.Unipile.Api;
 
 namespace TalentScout.Api.Integrations.LinkedIn.Providers.Unipile.Adapters;
 
-public sealed class UnipileContactsAdapter(IUnipileProfilesApi profiles, IOptions<LinkedInOptions> options) : ILinkedInContacts
+public sealed class UnipileContactsAdapter(ILinkedInAccount accounts, IUnipileProfilesApi profiles, IOptions<LinkedInOptions> options) : ILinkedInContacts
 {
     public async Task<LinkedInContactStatus> GetStatusAsync(string recipientId, CancellationToken ct)
     {
-        var profile = await profiles.GetAsync(options.Value.AccountId, recipientId, ct);
+        var profile = await profiles.GetAsync(await accounts.GetIdAsync(ct), recipientId, ct);
         var connected = profile.IsRelationship || profile.NetworkDistance == "FIRST_DEGREE";
         var invitationStatus = profile.Invitation switch
         {
@@ -28,7 +28,7 @@ public sealed class UnipileContactsAdapter(IUnipileProfilesApi profiles, IOption
 
     public async Task<string> SendInvitationAsync(string recipientId, string? note, CancellationToken ct)
     {
-        var invitation = await profiles.InviteAsync(options.Value.AccountId, recipientId, note, ct);
+        var invitation = await profiles.InviteAsync(await accounts.GetIdAsync(ct), recipientId, note, ct);
 
         return !string.IsNullOrWhiteSpace(invitation.InvitationId)
             ? invitation.InvitationId

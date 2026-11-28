@@ -1,5 +1,3 @@
-// Local contract stand-in. Synthetic payloads only; never forward requests to OpenAI.
-// Response envelope follows https://github.com/openai/openai-dotnet structured-output examples.
 const http = require('http');
 const requests = [];
 function send(res, code, body) {

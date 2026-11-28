@@ -3,8 +3,6 @@ using TalentScout.Data.Repositories;
 using IResult = Ardalis.Result.IResult;
 
 namespace TalentScout.Api.Features.Pipeline;
-
-// Scheduling, fresh scopes and failure recovery are shared; workers own their queries and actions.
 public sealed class PipelineExecutionService(
     IServiceScopeFactory scopes,
     IOptions<PipelineOptions> options,
@@ -47,6 +45,7 @@ public sealed class PipelineExecutionService(
         where THandler : notnull
     {
         string? failure = null;
+        var nextAttempt = DateTimeOffset.UtcNow.AddSeconds(options.Value.PollIntervalSeconds);
         try
         {
             using var scope = scopes.CreateScope();
@@ -61,6 +60,8 @@ public sealed class PipelineExecutionService(
         catch (Exception exception)
         {
             failure = exception is ApiException ? exception.Message : exception.GetType().Name;
+            if (exception is ApiException { RetryAt: not null } provider && provider.RetryAt > nextAttempt)
+                nextAttempt = provider.RetryAt.Value;
         }
 
         if (failure is not null)
@@ -68,7 +69,7 @@ public sealed class PipelineExecutionService(
 
         using var schedulingScope = scopes.CreateScope();
         await schedulingScope.ServiceProvider.GetRequiredService<IEnrollmentRepository>()
-            .ScheduleNextAttemptAsync(id, DateTimeOffset.UtcNow.AddSeconds(options.Value.PollIntervalSeconds), ct);
+            .ScheduleNextAttemptAsync(id, nextAttempt, ct);
     }
 
     private async Task RecordFailureAsync(Guid id, string handler, string reason, CancellationToken ct)

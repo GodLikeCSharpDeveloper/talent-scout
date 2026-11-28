@@ -24,7 +24,7 @@ public sealed class LinkedInSynchronizationWorker(
                 {
                     using var scope = scopes.CreateScope();
                     var ids = await scope.ServiceProvider.GetRequiredService<ILinkedInConversationRepository>()
-                        .GetSynchronizationIdsAsync(linkedIn.Value.AccountId, options.Value.BatchSize, ct);
+                        .GetSynchronizationIdsAsync(null, options.Value.BatchSize, ct);
 
                     if (ids.Count == 0)
                         break;
@@ -42,7 +42,14 @@ public sealed class LinkedInSynchronizationWorker(
                         }
                         catch (Exception exception)
                         {
-                            logger.LogWarning("LinkedIn synchronization failed for {EnrollmentId}: {ExceptionType}", id, exception.GetType().Name);
+                            var reason = exception is ApiException ? exception.Message : exception.GetType().Name;
+                            var next = DateTimeOffset.UtcNow.AddMinutes(options.Value.SynchronizationIntervalMinutes);
+                            if (exception is ApiException { RetryAt: not null } provider && provider.RetryAt > next)
+                                next = provider.RetryAt.Value;
+                            using var recovery = scopes.CreateScope();
+                            await recovery.ServiceProvider.GetRequiredService<ILinkedInConversationRepository>()
+                                .DeferSynchronizationAsync(id, next, reason, ct);
+                            logger.LogWarning("LinkedIn synchronization failed for {EnrollmentId}; next attempt after {NextAttempt}: {Reason}", id, next, reason);
                         }
                     }
                 }

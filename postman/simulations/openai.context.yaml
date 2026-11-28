@@ -1,4 +1,3 @@
-# Local verification only. No published mock search: this CLI has no status command/authenticated workspace context.
 fingerprints:
   - git: "2a4c1fe + working tree OpenAI integration"
     cli: "1.75.0"

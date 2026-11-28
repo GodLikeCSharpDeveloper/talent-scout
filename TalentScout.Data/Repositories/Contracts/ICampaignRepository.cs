@@ -9,4 +9,5 @@ public interface ICampaignRepository
     Task<List<Campaign>> GetPageAsync(int skip, int take, CancellationToken ct);
     Task ReloadAsync(Campaign campaign, CancellationToken ct);
     void Add(Campaign campaign);
+    Task<Guid?> GetOwnerIdAsync(Guid id, CancellationToken ct);
 }

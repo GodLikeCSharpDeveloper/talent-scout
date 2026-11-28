@@ -6,6 +6,7 @@ namespace TalentScout.Data.Repositories;
 public interface IEnrollmentRepository
 {
     Task<Enrollment?> FindAsync(Guid id, CancellationToken ct);
+    Task<Enrollment?> FindByBookingTokenAsync(Guid token, CancellationToken ct);
     Task<Enrollment?> FindForCandidateAsync(Guid campaignId, Guid candidateId, CancellationToken ct);
     Task<Enrollment?> GetDetailsAsync(Guid id, CancellationToken ct);
     Task<bool> ExistsAsync(Guid id, CancellationToken ct);

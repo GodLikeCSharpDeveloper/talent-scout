@@ -21,19 +21,18 @@ Features/*/Handlers
 
 ## Настройки
 
-Подключить аккаунт LinkedIn в Unipile Dashboard, взять DSN, API key и Account ID. В `.env` заполнить:
+В Unipile Dashboard взять DSN и API key приложения. Аккаунты рекрутеров подключаются из TalentScout через Hosted Auth. В `.env` заполнить:
 
 ```dotenv
 LINKEDIN_BASE_URL=https://api1.unipile.com:13111
 LINKEDIN_API_KEY=<ключ Unipile>
-LINKEDIN_ACCOUNT_ID=<ID подключённого LinkedIn аккаунта>
 LINKEDIN_WEBHOOK_SECRET=<отдельный случайный секрет минимум 32 символа>
-LINKEDIN_WEBHOOK_URL=https://your-domain.example/api/webhooks/unipile
+PUBLIC_API_URL=https://your-domain.example
 LINKEDIN_USE_INMAIL=false
 PIPELINE_WORKER_ENABLED=false
 ```
 
-DSN выше приведён как пример: использовать адрес своего приложения Unipile **без** `/api/v1`. Compose передаёт значения в секцию `LinkedIn` appsettings. Provider установлен в `Unipile`; пустой API key оставляет интеграцию отключённой. Секреты не передаются в UI. В текущем MVP один аккаунт рекрутера выбирается конфигом для всего приложения.
+DSN выше приведён как пример: использовать адрес своего приложения Unipile **без** `/api/v1`. Compose передаёт значения в секцию `LinkedIn` appsettings. Provider установлен в `Unipile`; пустой API key оставляет интеграцию отключённой. Секреты не передаются в UI. ID каждого аккаунта хранится в IntegrationConnections; кампания выбирает отправителя через LinkedInConnectionId. Подробности: [connections.md](connections.md).
 
 Webhook URL должен быть публичным HTTPS-адресом. Публикация через HTTPS/reverse proxy настраивается в окружении; Compose по-прежнему публикует API на loopback. Внешний сервис и реальные аккаунты при добавлении кода не подключались.
 

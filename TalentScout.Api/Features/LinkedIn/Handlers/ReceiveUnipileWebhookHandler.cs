@@ -2,11 +2,13 @@ using System.Text.Json;
 using Ardalis.Result;
 using Ardalis.Result.FluentValidation;
 using FluentValidation;
+using TalentScout.Api.Features.Connections;
 using TalentScout.Api.Features.LinkedIn.Requests;
 using TalentScout.Api.Features.LinkedIn.Responses;
-using TalentScout.Api.Integrations.LinkedIn.Options;
+using TalentScout.Api.Integrations.LinkedIn.Abstractions;
 using TalentScout.Api.Integrations.LinkedIn.Providers.Unipile;
 using TalentScout.Data.Entities;
+using TalentScout.Data.Persistence;
 using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.LinkedIn.Handlers;
@@ -14,12 +16,35 @@ namespace TalentScout.Api.Features.LinkedIn.Handlers;
 public sealed class ReceiveUnipileWebhookHandler(
     ILinkedInWebhookRepository inbox,
     ILinkedInConversationRepository conversations,
-    IOptions<LinkedInOptions> options,
-    IValidator<UnipileWebhookRequest> validator)
+    IValidator<UnipileWebhookRequest> validator,
+    ILinkedInAccountHealth health,
+    LinkedInAccountContext accounts,
+    IIntegrationConnectionRepository connections)
 {
     public async Task<Result<UnipileWebhookReceipt>> HandleAsync(UnipileWebhookRequest request, CancellationToken ct)
     {
-        if (request.AccountId != options.Value.AccountId)
+        if (request.AccountStatus is { } account)
+        {
+            if (account.AccountType != "LINKEDIN")
+                return Result<UnipileWebhookReceipt>.Forbidden();
+
+            await accounts.SelectExternalAsync(account.AccountId, ct);
+            var ready = account.Message is "OK" or "SYNC_SUCCESS";
+            var unavailable = account.Message is "CREDENTIALS" or "ERROR" or "STOPPED" or "DELETED" or "CONNECTING";
+            if (ready || unavailable)
+            {
+                await connections.UpdateLinkedInStatusAsync(account.AccountId, ready ? IntegrationStatus.Connected : IntegrationStatus.NeedsReconnect, ct);
+            }
+
+            if (account.Message is "OK" or "SYNC_SUCCESS")
+                await health.ClearAsync(LinkedInRestrictionScope.Account, ct);
+            else if (account.Message is "CREDENTIALS" or "ERROR" or "STOPPED" or "DELETED" or "CONNECTING")
+                await health.BlockAsync(LinkedInRestrictionScope.Account, account.Message, "LinkedIn account is unavailable. Check or reconnect the account in Unipile.", null, ct);
+
+            return Result<UnipileWebhookReceipt>.Success(new UnipileWebhookReceipt(true, "AccountStatusUpdated"));
+        }
+
+        if (await connections.FindByExternalIdAsync(IntegrationProvider.LinkedIn, request.AccountId, ct) is null)
             return Result<UnipileWebhookReceipt>.Forbidden();
 
         if (request.Event == "new_relation" && request.AccountType == "LINKEDIN")
@@ -68,8 +93,6 @@ public sealed class ReceiveUnipileWebhookHandler(
                 OccurredAt = request.Timestamp.ToUniversalTime()
             },
             ct);
-
-        // Acknowledge only after durable storage; no AI or provider calls in the webhook request.
         return Result<UnipileWebhookReceipt>.Success(new UnipileWebhookReceipt(stored, stored ? "Stored" : "Duplicate"));
     }
 

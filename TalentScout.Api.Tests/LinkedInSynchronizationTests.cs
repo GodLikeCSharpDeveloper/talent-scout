@@ -12,6 +12,55 @@ namespace TalentScout.Api.Tests;
 
 public sealed partial class RecruitmentTests
 {
+    [Fact]
+    public async Task Synchronization_uses_stored_conversation_account_when_campaign_is_unassigned_and_multiple_accounts_exist()
+    {
+        await using var app = new TestApi(database.ConnectionString);
+        using var client = await app.StartAsync();
+        var (campaign, enrollment) = await SetupAsync(client);
+        (await client.PostAsync($"/api/enrollments/{enrollment}/linkedin/sync", null)).EnsureSuccessStatusCode();
+        var additional = new IntegrationConnection { Provider = IntegrationProvider.LinkedIn, ExternalId = "another-" + Guid.NewGuid(), Name = "Another sender" };
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.IntegrationConnections.Add(additional);
+        await db.SaveChangesAsync();
+        try
+        {
+            await db.Campaigns.Where(x => x.Id == campaign).ExecuteUpdateAsync(s => s.SetProperty(x => x.LinkedInConnectionId, (Guid?)null));
+            var result = await JsonAsync(await client.PostAsync($"/api/enrollments/{enrollment}/linkedin/sync", null));
+            Assert.Equal("test-account", result["accountId"]!.ToString());
+        }
+        finally
+        {
+            await db.IntegrationConnections.Where(x => x.Id == additional.Id).ExecuteDeleteAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Synchronization_failures_before_acquiring_a_lease_can_be_deferred_without_shortening_a_cooldown()
+    {
+        await using var app = new TestApi(database.ConnectionString);
+        using var client = await app.StartAsync();
+        var (_, enrollment) = await SetupAsync(client);
+        (await client.PostAsync($"/api/enrollments/{enrollment}/linkedin/sync", null)).EnsureSuccessStatusCode();
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var repository = scope.ServiceProvider.GetRequiredService<ILinkedInConversationRepository>();
+        await db.LinkedInConversations.Where(x => x.EnrollmentId == enrollment)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.NextSynchronizationAt, DateTimeOffset.UtcNow.AddMinutes(-1)));
+        var next = DateTimeOffset.UtcNow.AddHours(1);
+        await repository.DeferSynchronizationAsync(enrollment, next, "Choose a connected account.", default);
+        await repository.DeferSynchronizationAsync(enrollment, next.AddMinutes(-10), "Deferred again.", default);
+        var row = await db.LinkedInConversations.AsNoTracking().SingleAsync(x => x.EnrollmentId == enrollment);
+        Assert.InRange(row.NextSynchronizationAt!.Value, next.AddSeconds(-1), next.AddSeconds(1));
+        Assert.DoesNotContain(enrollment, await repository.GetSynchronizationIdsAsync(null, 10000, default));
+        await db.LinkedInConversations.Where(x => x.EnrollmentId == enrollment)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.SynchronizationLeaseUntil, DateTimeOffset.UtcNow.AddMinutes(5)));
+        await repository.DeferSynchronizationAsync(enrollment, next.AddDays(1), "Must not overwrite an active lease.", default);
+        row = await db.LinkedInConversations.AsNoTracking().SingleAsync(x => x.EnrollmentId == enrollment);
+        Assert.Equal("Deferred again.", row.SynchronizationError);
+    }
+
     [Theory]
     [InlineData(ConnectionInvitationStatus.Declined, "Declined")]
     [InlineData(null, "Inactive")]

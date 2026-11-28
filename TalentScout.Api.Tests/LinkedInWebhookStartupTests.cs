@@ -33,7 +33,6 @@ public sealed class LinkedInWebhookStartupTests
                 ["LinkedIn:Provider"] = provider,
                 ["LinkedIn:BaseUrl"] = "https://unipile.invalid",
                 ["LinkedIn:ApiKey"] = key,
-                ["LinkedIn:AccountId"] = "account-1",
                 ["LinkedIn:WebhookSecret"] = Secret,
                 ["LinkedIn:WebhookUrl"] = url
             }).Build();
@@ -55,7 +54,7 @@ public sealed class LinkedInWebhookStartupTests
     public async Task Startup_registers_both_subscriptions_before_other_workers()
     {
         var administration = new TestLinkedInAdministration();
-        var probe = new StartupProbe(() => Assert.Equal(2, administration.Created.Count));
+        var probe = new StartupProbe(() => Assert.Equal(3, administration.Created.Count));
         using var host = CreateHost(administration, probe: probe);
 
         await host.StartAsync();
@@ -64,14 +63,15 @@ public sealed class LinkedInWebhookStartupTests
         Assert.Collection(
             administration.Created,
             messages => Assert.Equal(LinkedInWebhookKind.Messages, messages.Kind),
-            connections => Assert.Equal(LinkedInWebhookKind.Connections, connections.Kind));
+            connections => Assert.Equal(LinkedInWebhookKind.Connections, connections.Kind),
+            account => Assert.Equal(LinkedInWebhookKind.AccountStatus, account.Kind));
         Assert.All(
             administration.Created,
             x =>
             {
                 Assert.Equal(Url, x.Url);
                 Assert.Equal(Secret, x.Secret);
-                Assert.StartsWith("TalentScout/account-1/", x.Name);
+                Assert.StartsWith("TalentScout/workspace/", x.Name);
             });
         await host.StopAsync();
     }
@@ -93,9 +93,9 @@ public sealed class LinkedInWebhookStartupTests
             await restarted.StopAsync();
         }
 
-        Assert.Equal(2, administration.Created.Count);
-        Assert.Equal(3, administration.Webhooks.Count);
-        Assert.Equal(4, administration.ListCalls);
+        Assert.Equal(3, administration.Created.Count);
+        Assert.Equal(4, administration.Webhooks.Count);
+        Assert.Equal(5, administration.ListCalls);
     }
 
     [Theory]
@@ -145,7 +145,7 @@ public sealed class LinkedInWebhookStartupTests
 
         using var restarted = CreateHost(administration);
         await restarted.StartAsync();
-        Assert.Equal(2, administration.Created.Count);
+        Assert.Equal(3, administration.Created.Count);
         await restarted.StopAsync();
     }
 

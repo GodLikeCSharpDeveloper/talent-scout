@@ -23,8 +23,10 @@ public sealed record CampaignCandidateResponse(
     string? ProfileUrl = null,
     string? ProviderChatId = null,
     DeliveryStatus? ConnectionRequestDelivery = null,
-    string? ConnectionState = null,
+    LinkedInConnectionState? ConnectionState = null,
     DateTimeOffset? LastSynchronizedAt = null,
     string? SynchronizationError = null,
     bool RetryRequiresConfirmation = false,
-    LinkedInOutreachStatus LinkedInStatus = LinkedInOutreachStatus.NotStarted);
+    LinkedInOutreachStatus LinkedInStatus = LinkedInOutreachStatus.NotStarted,
+    DateTimeOffset? InterviewStartsAt = null,
+    DateTimeOffset? InterviewEndsAt = null);

@@ -63,7 +63,6 @@ public sealed class LinkedInWebhookHttpTests
                 ["LinkedIn:Provider"] = "Unipile",
                 ["LinkedIn:BaseUrl"] = "https://unipile.invalid",
                 ["LinkedIn:ApiKey"] = "test-unipile-key",
-                ["LinkedIn:AccountId"] = "account-1",
                 ["LinkedIn:WebhookSecret"] = secret,
                 ["LinkedIn:WebhookUrl"] = callback
             }).Build();
@@ -84,7 +83,7 @@ public sealed class LinkedInWebhookHttpTests
             await host.StopAsync();
         }
 
-        Assert.Equal(2, created.Count);
+        Assert.Equal(3, created.Count);
         Assert.Equal(2, listCalls);
         Assert.All(keys, key => Assert.Equal("test-unipile-key", key));
         Assert.Collection(
@@ -98,17 +97,22 @@ public sealed class LinkedInWebhookHttpTests
             {
                 Assert.Equal("users", relations["source"]!.ToString());
                 Assert.Equal("new_relation", relations["events"]![0]!.ToString());
-            });
+            },
+            account => Assert.Equal("account_status", account["source"]!.ToString()));
         Assert.All(
             created,
             request =>
             {
                 Assert.Equal(callback, request["request_url"]!.ToString());
-                Assert.Equal("account-1", request["account_ids"]![0]!.ToString());
+                Assert.Null(request["account_ids"]);
                 Assert.Equal("json", request["format"]!.ToString());
                 Assert.True(request["enabled"]!.GetValue<bool>());
                 Assert.Equal("X-Unipile-Secret", request["headers"]![0]!["key"]!.ToString());
                 Assert.Equal(secret, request["headers"]![0]!["value"]!.ToString());
+                Assert.Contains(
+                    request["headers"]!.AsArray(),
+                    header =>
+                        header!["key"]!.ToString() == "Content-Type" && header["value"]!.ToString() == "application/json");
             });
     }
 }

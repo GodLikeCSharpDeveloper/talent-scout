@@ -10,7 +10,7 @@ public sealed class LinkedInSynchronizationService(ILinkedInSynchronization link
     public async Task SynchronizeAsync(Enrollment enrollment, LinkedInConversation conversation, CancellationToken ct)
     {
         var snapshot = await linkedIn.ReadAsync(conversation.RecipientId, conversation.ChatId, ct);
-        var wasConnected = conversation.ConnectionState == "Connected";
+        var wasConnected = conversation.ConnectionState == LinkedInConnectionState.Connected;
         UpdateConnection(conversation, snapshot);
         await AddMissingMessagesAsync(enrollment, snapshot.Messages, ct);
         if (!wasConnected && snapshot.Contact.Connected)
@@ -58,17 +58,17 @@ public sealed class LinkedInSynchronizationService(ILinkedInSynchronization link
 
         conversation.ConnectionState = snapshot.Contact switch
         {
-            { Connected: true } => "Connected",
-            { SentInvitationStatus: ConnectionInvitationStatus.Declined } => "Declined",
-            { SentInvitationStatus: ConnectionInvitationStatus.Withdrawn } => "Withdrawn",
-            { InvitationPending: true } => "Pending",
-            _ when conversation.ConnectionState is "Declined" or "Withdrawn" => conversation.ConnectionState,
-            _ when conversation.ConnectionRequestDelivery == DeliveryStatus.Sent => "Inactive",
-            _ when conversation.ConnectionRequestDelivery is DeliveryStatus.Unknown or DeliveryStatus.Sending => "ActionRequired",
-            _ => "NotConnected"
+            { Connected: true } => LinkedInConnectionState.Connected,
+            { SentInvitationStatus: ConnectionInvitationStatus.Declined } => LinkedInConnectionState.Declined,
+            { SentInvitationStatus: ConnectionInvitationStatus.Withdrawn } => LinkedInConnectionState.Withdrawn,
+            { InvitationPending: true } => LinkedInConnectionState.Pending,
+            _ when conversation.ConnectionState is LinkedInConnectionState.Declined or LinkedInConnectionState.Withdrawn => conversation.ConnectionState,
+            _ when conversation.ConnectionRequestDelivery == DeliveryStatus.Sent => LinkedInConnectionState.Inactive,
+            _ when conversation.ConnectionRequestDelivery is DeliveryStatus.Unknown or DeliveryStatus.Sending => LinkedInConnectionState.ActionRequired,
+            _ => LinkedInConnectionState.NotConnected
         };
 
-        if (conversation.ConnectionState != "Pending")
+        if (conversation.ConnectionState != LinkedInConnectionState.Pending)
             return;
 
         conversation.ConnectionRequestDelivery = DeliveryStatus.Sent;
