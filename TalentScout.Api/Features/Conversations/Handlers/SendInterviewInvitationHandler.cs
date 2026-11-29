@@ -1,4 +1,5 @@
 using Ardalis.Result;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Conversations.Responses;
 using TalentScout.Data.Entities;
 using TalentScout.Data.Repositories;
@@ -6,6 +7,7 @@ using TalentScout.Data.Repositories;
 namespace TalentScout.Api.Features.Conversations.Handlers;
 
 public sealed class SendInterviewInvitationHandler(
+    ICurrentUser currentUser,
     IEnrollmentRepository enrollments,
     IMessageRepository messages,
     InterviewInvitationFactory factory,
@@ -13,7 +15,7 @@ public sealed class SendInterviewInvitationHandler(
 {
     public async Task<Result<SendMessageResponse>> HandleAsync(Guid id, CancellationToken ct)
     {
-        var enrollment = await enrollments.GetDetailsAsync(id, ct);
+        var enrollment = await enrollments.GetDetailsAsync(id, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
 
         if (enrollment is null)
             return Result<SendMessageResponse>.NotFound("Enrollment was not found.");
@@ -25,7 +27,7 @@ public sealed class SendInterviewInvitationHandler(
             return Result<SendMessageResponse>.Conflict("Candidate must have status Interested.");
         if (!enrollment.HasSentInitialMessage)
             return Result<SendMessageResponse>.Conflict("The introduction must be sent first.");
-        if (await messages.GetNextUnanalyzedReplyAsync(id, ct) is not null)
+        if (await messages.GetNextUnanalyzedReplyAsync(id, ct, currentUser.IsAuthenticated ? currentUser.Id : null) is not null)
             return Result<SendMessageResponse>.Conflict("Analyze pending replies before sending an interview invitation.");
 
         if (!enrollment.HasSentInvitation && enrollment.InvitationApprovalStatus == InvitationApprovalStatus.Rejected)
@@ -37,8 +39,8 @@ public sealed class SendInterviewInvitationHandler(
         var message = await factory.GetOrCreateAsync(enrollment, ct);
         if (message.Delivery == DeliveryStatus.Pending)
             await dispatcher.DispatchAsync(enrollment, message, ct);
-        await messages.ReloadAsync(message, ct);
-        await enrollments.ReloadAsync(enrollment, ct);
+        await messages.ReloadAsync(message, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
+        await enrollments.ReloadAsync(enrollment, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
 
         return Result<SendMessageResponse>.Success(
             new SendMessageResponse(

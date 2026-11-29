@@ -11,7 +11,6 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddData(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddScoped<WorkspaceScope>();
         var connection = configuration.GetConnectionString("Database");
         if (string.IsNullOrWhiteSpace(connection))
             connection = (configuration.GetSection("Database").Get<DatabaseOptions>() ?? new DatabaseOptions()).ToConnectionString();

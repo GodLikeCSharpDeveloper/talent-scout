@@ -1,3 +1,4 @@
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Connections;
 using TalentScout.Api.Features.Interviews.Handlers;
 using TalentScout.Api.Features.Interviews.Requests;
@@ -7,8 +8,13 @@ namespace TalentScout.Api.Integrations.Scheduling.Calendly;
 
 public sealed record CalendlyWebhookReceipt(bool Recorded, string? Reason = null);
 
-public sealed class CalendlyWebhookReceiver(CalendlyWebhookAdapter adapter, IEnrollmentRepository enrollments,
-    RecordBookingHandler record, CalendlySession session, ICalendlyApi api)
+public sealed class CalendlyWebhookReceiver(
+    ICurrentUser currentUser,
+    CalendlyWebhookAdapter adapter,
+    IEnrollmentRepository enrollments,
+    RecordBookingHandler record,
+    CalendlySession session,
+    ICalendlyApi api)
 {
     public async Task<CalendlyWebhookReceipt> ReceiveAsync(CalendlyWebhook webhook, CancellationToken ct)
     {
@@ -20,8 +26,9 @@ public sealed class CalendlyWebhookReceiver(CalendlyWebhookAdapter adapter, IEnr
         if (enrollment is null)
             return new CalendlyWebhookReceipt(false, "UnknownBookingLink");
 
-        var details = await enrollments.GetDetailsAsync(enrollment.Id, ct);
+        var details = await enrollments.GetDetailsAsync(enrollment.Id, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
         session.ConnectionId = details!.Campaign.CalendlyConnectionId;
+        session.OwnerId = details.Campaign.OwnerId;
         var connection = await session.GetConnectionAsync(ct);
         var scheduled = webhook.Payload!.ScheduledEvent ?? await api.GetEventAsync(webhook.Payload.Event!, ct);
 

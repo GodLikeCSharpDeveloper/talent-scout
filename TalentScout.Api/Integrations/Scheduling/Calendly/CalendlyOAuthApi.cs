@@ -1,12 +1,12 @@
 using System.Net.Http.Headers;
 using System.Text;
-using TalentScout.Api.Features.Connections;
+using TalentScout.Api.Infrastructure.Http;
 
 namespace TalentScout.Api.Integrations.Scheduling.Calendly;
 
 public sealed record CalendlyTokens(string AccessToken, string RefreshToken, int ExpiresIn);
 
-public sealed class CalendlyOAuthApi(HttpClient http, IOptions<ConnectionOptions> options)
+public sealed class CalendlyOAuthApi(HttpClient http, IOptions<CalendlyOptions> options, IOptions<PublicApiOptions> publicApi)
 {
     public Task<CalendlyTokens> ExchangeAsync(string code, string verifier, CancellationToken ct)
     {
@@ -14,7 +14,7 @@ public sealed class CalendlyOAuthApi(HttpClient http, IOptions<ConnectionOptions
             new Dictionary<string, string>
             {
                 ["grant_type"] = "authorization_code", ["code"] = code, ["code_verifier"] = verifier,
-                ["redirect_uri"] = options.Value.Callback("calendly"), ["client_id"] = options.Value.CalendlyClientId
+                ["redirect_uri"] = publicApi.Value.Callback("calendly"), ["client_id"] = options.Value.ClientId
             },
             ct);
     }
@@ -24,7 +24,7 @@ public sealed class CalendlyOAuthApi(HttpClient http, IOptions<ConnectionOptions
         return TokenAsync(
             new Dictionary<string, string>
             {
-                ["grant_type"] = "refresh_token", ["refresh_token"] = token, ["client_id"] = options.Value.CalendlyClientId
+                ["grant_type"] = "refresh_token", ["refresh_token"] = token, ["client_id"] = options.Value.ClientId
             },
             ct);
     }
@@ -36,7 +36,7 @@ public sealed class CalendlyOAuthApi(HttpClient http, IOptions<ConnectionOptions
             "Basic",
             Convert.ToBase64String(
                 Encoding.UTF8.GetBytes(
-                    options.Value.CalendlyClientId + ":" + options.Value.CalendlyClientSecret)));
+                    options.Value.ClientId + ":" + options.Value.ClientSecret)));
         using var response = await http.SendAsync(request, ct);
 
         if (!response.IsSuccessStatusCode)

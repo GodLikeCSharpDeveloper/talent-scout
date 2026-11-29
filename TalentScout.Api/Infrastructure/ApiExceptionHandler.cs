@@ -9,6 +9,8 @@ public sealed class ApiExceptionHandler(IProblemDetailsService problems, ILogger
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken cancellationToken)
     {
+        logger.LogFailure(exception, $"{context.Request.Method} {context.Request.Path}", ct: context.RequestAborted, traceId: context.TraceIdentifier);
+
         if (exception is ValidationException validation)
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
@@ -31,11 +33,10 @@ public sealed class ApiExceptionHandler(IProblemDetailsService problems, ILogger
         {
             ApiException api => api.Status,
             PersistenceConflictException => 409,
+            UnauthorizedAccessException => 401,
             BadHttpRequestException bad => bad.StatusCode,
             _ => 500
         };
-        if (status == 500)
-            logger.LogError(exception, "Unhandled API error {TraceId}", context.TraceIdentifier);
         context.Response.StatusCode = status;
 
         return await problems.TryWriteAsync(
@@ -45,7 +46,7 @@ public sealed class ApiExceptionHandler(IProblemDetailsService problems, ILogger
                 ProblemDetails = new ProblemDetails
                 {
                     Status = status,
-                    Title = status switch { 400 => "Invalid request", 404 => "Not found", 409 => "Conflict", 503 => "Provider unavailable", _ => "Request failed" },
+                    Title = status switch { 400 => "Invalid request", 403 => "Forbidden", 404 => "Not found", 409 => "Conflict", 503 => "Provider unavailable", _ => "Request failed" },
                     Detail = exception is ApiException ? exception.Message : status == 409 ? "Concurrent change or duplicate record. Reload the resource before retrying." : "The request could not be completed.",
                     Extensions = { ["traceId"] = context.TraceIdentifier }
                 }

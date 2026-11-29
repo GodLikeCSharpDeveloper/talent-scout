@@ -1,13 +1,20 @@
 using Microsoft.AspNetCore.WebUtilities;
+using TalentScout.Api.Infrastructure.Http;
 using TalentScout.Api.Infrastructure.Security;
-using TalentScout.Api.Integrations.Scheduling;
 using TalentScout.Api.Integrations.Scheduling.Calendly;
 using TalentScout.Data.Entities;
 using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Connections;
-public sealed class CalendlyConnectionFlow(IUnitOfWork unitOfWork, ConnectionStore store, CalendlySession session,
-    IOptions<ConnectionOptions> options, IOptions<SchedulingOptions> scheduling, CalendlyOAuthApi oauth, ICalendlyApi calendly)
+
+public sealed class CalendlyConnectionFlow(
+    IUnitOfWork unitOfWork,
+    ConnectionStore store,
+    CalendlySession session,
+    IOptions<PublicApiOptions> options,
+    IOptions<CalendlyOptions> scheduling,
+    CalendlyOAuthApi oauth,
+    ICalendlyApi calendly)
 {
     public string AuthorizationUrl(string state, string verifier)
     {
@@ -15,9 +22,9 @@ public sealed class CalendlyConnectionFlow(IUnitOfWork unitOfWork, ConnectionSto
             "https://auth.calendly.com/oauth/authorize",
             new Dictionary<string, string?>
             {
-                ["client_id"] = options.Value.CalendlyClientId, ["response_type"] = "code", ["redirect_uri"] = options.Value.Callback("calendly"),
+                ["client_id"] = scheduling.Value.ClientId, ["response_type"] = "code", ["redirect_uri"] = options.Value.Callback("calendly"),
                 ["state"] = state, ["code_challenge_method"] = "S256", ["code_challenge"] = Secrets.PkceChallenge(verifier),
-                ["scope"] = options.Value.CalendlyScopes
+                ["scope"] = scheduling.Value.Scopes
             });
     }
 
@@ -35,6 +42,7 @@ public sealed class CalendlyConnectionFlow(IUnitOfWork unitOfWork, ConnectionSto
         connection.LastError = null;
         await unitOfWork.SaveChangesAsync(ct);
         session.ConnectionId = connection.Id;
+        session.OwnerId = connection.OwnerId;
         try
         {
             await calendly.EnsureWebhookAsync(scheduling.Value.WebhookUrl, scheduling.Value.WebhookSigningKey, ct);

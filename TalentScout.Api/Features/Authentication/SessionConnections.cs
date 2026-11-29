@@ -20,7 +20,9 @@ public sealed class SessionConnections
     public void Revoke(Guid session)
     {
         if (connections.TryRemove(session, out var items))
+        {
             foreach (var abort in items.Values)
                 abort();
+        }
     }
 }

@@ -17,6 +17,6 @@ public sealed class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<App
         if (string.IsNullOrWhiteSpace(connection))
             connection = (configuration.GetSection("Database").Get<DatabaseOptions>() ?? new DatabaseOptions()).ToConnectionString();
 
-        return new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connection).Options, new WorkspaceScope());
+        return new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connection).Options);
     }
 }

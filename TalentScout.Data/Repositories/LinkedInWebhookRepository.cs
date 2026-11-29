@@ -50,9 +50,14 @@ public sealed class LinkedInWebhookRepository(AppDbContext db) : ILinkedInWebhoo
                 ct);
     }
 
-    public Task<List<LinkedInWebhookEvent>> GetPageAsync(int skip, int take, CancellationToken ct)
+    public Task<List<LinkedInWebhookEvent>> GetPageAsync(int skip, int take, CancellationToken ct, Guid? ownerId = null)
     {
-        return db.LinkedInWebhookEvents.AsNoTracking().OrderByDescending(x => x.ReceivedAt).ThenBy(x => x.Id)
+        return Query(ownerId).AsNoTracking().OrderByDescending(x => x.ReceivedAt).ThenBy(x => x.Id)
             .Skip(skip).Take(take).ToListAsync(ct);
+    }
+
+    private IQueryable<LinkedInWebhookEvent> Query(Guid? ownerId)
+    {
+        return db.LinkedInWebhookEvents.Where(x => ownerId == null || db.IntegrationConnections.Any(c => c.Provider == IntegrationProvider.LinkedIn && c.ExternalId == x.AccountId && c.OwnerId == ownerId));
     }
 }

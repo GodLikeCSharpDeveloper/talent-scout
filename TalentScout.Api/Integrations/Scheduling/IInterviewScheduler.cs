@@ -6,12 +6,6 @@ using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Integrations.Scheduling;
 
-public sealed class SchedulingOptions
-{
-    public string WebhookSigningKey { get; set; } = "";
-    public string WebhookUrl { get; set; } = "";
-}
-
 public interface IInterviewScheduler
 {
     Task<string> GetBookingUrlAsync(Campaign campaign, Enrollment enrollment, CancellationToken ct);
@@ -22,6 +16,7 @@ public sealed class ConfiguredInterviewScheduler(CalendlySession session, IValid
     public async Task<string> GetBookingUrlAsync(Campaign campaign, Enrollment enrollment, CancellationToken ct)
     {
         session.ConnectionId = campaign.CalendlyConnectionId;
+        session.OwnerId = campaign.OwnerId;
         var connection = await session.GetConnectionAsync(ct);
         campaign.CalendlyConnectionId ??= connection.Id;
         var url = string.IsNullOrWhiteSpace(campaign.InterviewUrl) ? connection.SchedulingUrl ?? "" : campaign.InterviewUrl;

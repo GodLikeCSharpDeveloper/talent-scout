@@ -1,5 +1,6 @@
 using Ardalis.Result;
 using Ardalis.Result.AspNetCore;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TalentScout.Api.Features.Pipeline.Handlers;
 using TalentScout.Api.Features.Pipeline.Requests;
@@ -8,6 +9,7 @@ using TalentScout.Data.ReadModels;
 
 namespace TalentScout.Api.Features.Pipeline;
 
+[Authorize]
 [ApiController]
 [TranslateResultToActionResult]
 [Route("api/enrollments")]

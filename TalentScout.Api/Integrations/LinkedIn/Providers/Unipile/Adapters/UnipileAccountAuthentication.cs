@@ -1,3 +1,4 @@
+using System.Globalization;
 using TalentScout.Api.Integrations.LinkedIn.Abstractions;
 using TalentScout.Api.Integrations.LinkedIn.Models;
 using TalentScout.Api.Integrations.LinkedIn.Options;
@@ -6,7 +7,7 @@ using TalentScout.Api.Integrations.LinkedIn.Providers.Unipile.Models;
 
 namespace TalentScout.Api.Integrations.LinkedIn.Providers.Unipile.Adapters;
 
-public sealed class UnipileAccountAuthentication(IUnipileAdministrationApi api, IOptions<LinkedInOptions> options) : ILinkedInAccountAuthentication
+public sealed class UnipileAccountAuthentication(IUnipileAdministrationApi api, IOptions<UnipileLinkedInOptions> options) : ILinkedInAccountAuthentication
 {
     public async Task<string> GetLoginUrlAsync(LinkedInLogin login, CancellationToken ct)
     {
@@ -15,7 +16,7 @@ public sealed class UnipileAccountAuthentication(IUnipileAdministrationApi api, 
                 login.ReconnectAccountId is null ? "create" : "reconnect",
                 ["LINKEDIN"],
                 options.Value.BaseUrl,
-                login.ExpiresAt.ToString("O"),
+                login.ExpiresAt.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
                 login.State,
                 login.NotifyUrl,
                 login.SuccessUrl,

@@ -1,15 +1,16 @@
 using Ardalis.Result;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Candidates.Responses;
 using TalentScout.Data.Entities;
 using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Candidates.Handlers;
 
-public sealed class ScreenProfileHandler(IEnrollmentRepository enrollments, ProfileScreener screener)
+public sealed class ScreenProfileHandler(ICurrentUser currentUser, IEnrollmentRepository enrollments, ProfileScreener screener)
 {
     public async Task<Result<ScreenProfileResponse>> HandleAsync(Guid id, CancellationToken ct, bool reassess = false)
     {
-        var enrollment = await enrollments.GetDetailsAsync(id, ct);
+        var enrollment = await enrollments.GetDetailsAsync(id, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
 
         if (enrollment is null)
             return Result<ScreenProfileResponse>.NotFound("Enrollment was not found.");

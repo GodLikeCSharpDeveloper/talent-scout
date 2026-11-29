@@ -1,8 +1,9 @@
 using Microsoft.AspNetCore.WebUtilities;
+using TalentScout.Api.Infrastructure.Http;
 using TalentScout.Api.Infrastructure.Security;
 using TalentScout.Api.Integrations.LinkedIn.Abstractions;
 using TalentScout.Api.Integrations.LinkedIn.Options;
-using TalentScout.Api.Integrations.Scheduling;
+using TalentScout.Api.Integrations.Scheduling.Calendly;
 using TalentScout.Data.Entities;
 using TalentScout.Data.Repositories;
 
@@ -10,9 +11,9 @@ namespace TalentScout.Api.Features.Connections;
 
 public sealed class ConnectionService(
     IUnitOfWork unitOfWork,
-    IOptions<ConnectionOptions> options,
-    IOptions<LinkedInOptions> linkedIn,
-    IOptions<SchedulingOptions> scheduling,
+    IOptions<PublicApiOptions> options,
+    IOptions<UnipileLinkedInOptions> linkedIn,
+    IOptions<CalendlyOptions> scheduling,
     ILinkedInAccountAuthentication linkedInAuth,
     ILogger<ConnectionService> logger,
     ConnectionStore store,
@@ -20,12 +21,11 @@ public sealed class ConnectionService(
 {
     private const string ReturnPath = "/connections-complete";
 
-    private string PublicBaseUrl => options.Value.PublicBaseUrl.TrimEnd('/');
-    private bool PublicUrlConfigured => Uri.TryCreate(options.Value.PublicBaseUrl, UriKind.Absolute, out var uri) && uri.Scheme == "https";
+    private string BaseUrl => options.Value.BaseUrl.TrimEnd('/');
+    private bool PublicUrlConfigured => Uri.TryCreate(options.Value.BaseUrl, UriKind.Absolute, out var uri) && uri.Scheme == "https";
     private bool LinkedInAvailable => PublicUrlConfigured && linkedIn.Value.IsConfigured;
 
-    private bool CalendlyAvailable => PublicUrlConfigured && !string.IsNullOrWhiteSpace(options.Value.CalendlyClientId) &&
-                                      !string.IsNullOrWhiteSpace(options.Value.CalendlyClientSecret) && !string.IsNullOrWhiteSpace(scheduling.Value.WebhookSigningKey);
+    private bool CalendlyAvailable => PublicUrlConfigured && scheduling.Value.IsConfigured;
 
     public async Task<ConnectionsResponse> ListAsync(CancellationToken ct)
     {
@@ -42,6 +42,7 @@ public sealed class ConnectionService(
         var url = kind == IntegrationProvider.LinkedIn
             ? await UnipileLoginUrlAsync(pending.State, pending.ExpiresAt, pending.ReconnectAccountId, ct)
             : calendlyFlow.AuthorizationUrl(pending.State, pending.Verifier);
+
         return new ConnectionStart(url, pending.State);
     }
 
@@ -51,12 +52,15 @@ public sealed class ConnectionService(
 
         if (notification.Name != ticket)
             throw new ApiException(401, "Invalid connection callback.");
+
         if (login.ConsumedAt is not null)
             return;
+
         if (notification.Status is not ("CREATION_SUCCESS" or "RECONNECTED"))
             throw new ApiException(400, "Invalid provider connection request.");
         if (string.IsNullOrWhiteSpace(notification.AccountId) || notification.AccountId.Length > 100)
             throw new ApiException(400, "Invalid provider connection request.");
+
         var account = await linkedInAuth.GetAccountAsync(notification.AccountId, ct);
 
         if (account.Id != notification.AccountId || account.Type != "LINKEDIN")
@@ -77,12 +81,11 @@ public sealed class ConnectionService(
         }
         catch (ApiException exception) when (exception.Status == 409)
         {
+            logger.LogFailure(exception, "Connect LinkedIn account", login.ReconnectId, ct);
             await transaction.RollbackAsync(CancellationToken.None);
             unitOfWork.Clear();
             await store.RecordFailureAsync(login, exception.Message);
         }
-
-        return;
     }
 
     public async Task<ConnectionCompletion> CompleteCalendlyAsync(string state, string? code, string? error, CancellationToken ct)
@@ -91,6 +94,7 @@ public sealed class ConnectionService(
 
         if (login.ConsumedAt is not null || !await store.ConsumeAsync(login, ct))
             throw new ApiException(409, "This connection link was already used.");
+
         if (error is not null || string.IsNullOrWhiteSpace(code))
             return Finish(login, state, true);
 
@@ -103,24 +107,26 @@ public sealed class ConnectionService(
         catch (Exception exception) when (login.ReturnUrl is not null && !ct.IsCancellationRequested)
         {
             var reason = exception is ApiException ? exception.Message : "Calendly connection could not be completed.";
-            logger.LogWarning("Calendly connection failed: {Reason}", reason);
+            logger.LogFailure(exception, "Connect Calendly account", login.ReconnectId, ct);
 
             return Finish(login, state, true, reason);
         }
     }
 
-    public Task DisconnectAsync(Guid id, CancellationToken ct) => store.DisconnectAsync(id, ct);
+    public Task DisconnectAsync(Guid id, CancellationToken ct)
+    {
+        return store.DisconnectAsync(id, ct);
+    }
+
     public async Task<ConnectionCompletion> CompletionAsync(bool failed = false, string? ticket = null, CancellationToken ct = default)
     {
         if (ticket is null)
             return new ConnectionCompletion(Text: "Return to TalentScout to connect an account.");
 
         var login = await store.FindLoginAsync(ticket, IntegrationProvider.LinkedIn, ct);
-        if (!failed && login.ConsumedAt is null)
-        {
 
+        if (!failed && login.ConsumedAt is null)
             return new ConnectionCompletion(Text: "Finishing account connection…", Pending: true);
-        }
 
         return Finish(login, ticket, failed || login.FailureReason is not null, login.FailureReason);
     }
@@ -142,8 +148,8 @@ public sealed class ConnectionService(
                 state,
                 expiresAt,
                 options.Value.Callback("unipile") + "?ticket=" + state,
-                PublicBaseUrl + "/api/connections/complete?ticket=" + state,
-                PublicBaseUrl + "/api/connections/complete?failed=true&ticket=" + state,
+                BaseUrl + "/api/connections/complete?ticket=" + state,
+                BaseUrl + "/api/connections/complete?failed=true&ticket=" + state,
                 reconnectAccountId),
             ct);
     }
@@ -161,11 +167,10 @@ public sealed class ConnectionService(
 
         ExtensionReturnUrl.Validate(login.ReturnUrl, ReturnPath);
 
-        return new ConnectionCompletion(RedirectUrl:
+        return new ConnectionCompletion(
             QueryHelpers.AddQueryString(
                 login.ReturnUrl,
                 new Dictionary<string, string?>
                     { ["state"] = state, ["status"] = failed ? "error" : "connected", ["message"] = failed ? reason : null }));
     }
-
 }

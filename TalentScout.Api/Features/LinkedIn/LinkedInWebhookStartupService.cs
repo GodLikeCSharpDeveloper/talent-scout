@@ -5,7 +5,7 @@ namespace TalentScout.Api.Features.LinkedIn;
 
 public sealed class LinkedInWebhookStartupService(
     IServiceScopeFactory scopes,
-    IOptions<LinkedInOptions> options,
+    IOptions<UnipileLinkedInOptions> options,
     ILogger<LinkedInWebhookStartupService> logger) : IHostedService
 {
     public async Task StartAsync(CancellationToken ct)
@@ -20,8 +20,8 @@ public sealed class LinkedInWebhookStartupService(
             var errors = result.ValidationErrors.Select(x => x.ErrorMessage).ToArray();
 
             throw new OptionsValidationException(
-                nameof(LinkedInOptions),
-                typeof(LinkedInOptions),
+                nameof(UnipileLinkedInOptions),
+                typeof(UnipileLinkedInOptions),
                 errors.Length > 0 ? errors : ["LinkedIn webhook registration failed: " + result.Status]);
         }
 

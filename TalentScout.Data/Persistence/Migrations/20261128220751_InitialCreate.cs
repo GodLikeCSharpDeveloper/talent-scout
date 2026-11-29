@@ -183,7 +183,6 @@ namespace TalentScout.Data.Persistence.Migrations
                 columns: table => new
                 {
                     StateHash = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
-                    NonceHash = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
                     ProofChallenge = table.Column<string>(type: "character varying(43)", maxLength: 43, nullable: false),
                     ReturnUrl = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
                     ExpiresAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),

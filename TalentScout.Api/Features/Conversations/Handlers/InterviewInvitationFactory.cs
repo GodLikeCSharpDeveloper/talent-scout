@@ -1,4 +1,5 @@
 using FluentValidation;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Integrations.Scheduling;
 using TalentScout.Data.Entities;
 using TalentScout.Data.Repositories;
@@ -6,6 +7,7 @@ using TalentScout.Data.Repositories;
 namespace TalentScout.Api.Features.Conversations.Handlers;
 
 public sealed class InterviewInvitationFactory(
+    ICurrentUser currentUser,
     IMessageRepository messages,
     IAuditRepository audit,
     IUnitOfWork unitOfWork,
@@ -14,7 +16,7 @@ public sealed class InterviewInvitationFactory(
 {
     public async Task<Message> GetOrCreateAsync(Enrollment enrollment, CancellationToken ct)
     {
-        var existing = await messages.FindOutgoingAsync(enrollment.Id, MessageKind.Invitation, ct);
+        var existing = await messages.FindOutgoingAsync(enrollment.Id, MessageKind.Invitation, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
 
         if (existing is not null)
             return existing;

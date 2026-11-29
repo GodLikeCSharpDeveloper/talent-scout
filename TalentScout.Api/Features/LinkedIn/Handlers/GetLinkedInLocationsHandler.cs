@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Ardalis.Result;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Connections;
 using TalentScout.Api.Integrations.LinkedIn.Abstractions;
 using TalentScout.Api.Integrations.LinkedIn.Models;
@@ -11,19 +12,25 @@ using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.LinkedIn.Handlers;
 
-public sealed class GetLinkedInLocationsHandler(LinkedInAccountContext accounts, IIntegrationConnectionRepository connections, ILocationCacheRepository cache, ILinkedInSearchParameters parameters, IOptions<LinkedInOptions> options)
+public sealed class GetLinkedInLocationsHandler(ICurrentUser currentUser, LinkedInAccountContext accounts, IIntegrationConnectionRepository connections, ILocationCacheRepository cache, ILinkedInSearchParameters parameters, IOptions<UnipileLinkedInOptions> options)
 {
-    public Task<Result<List<LinkedInSearchLocation>>> HandleAsync(string query, CancellationToken ct) => HandleAsync(query, null, ct);
+    public Task<Result<List<LinkedInSearchLocation>>> HandleAsync(string query, CancellationToken ct)
+    {
+        return HandleAsync(query, null, ct);
+    }
 
     public async Task<Result<List<LinkedInSearchLocation>>> HandleAsync(string query, Guid? connectionId, CancellationToken ct)
     {
         if (connectionId is { } id)
         {
-            var connection = await connections.FindAsync(id, ct);
+            var connection = await connections.FindAsync(id, ct, currentUser.Id);
+
             if (connection is null || connection.Provider != IntegrationProvider.LinkedIn || connection.Status != IntegrationStatus.Connected)
                 return Result<List<LinkedInSearchLocation>>.NotFound("LinkedIn connection was not found.");
+
             await accounts.SelectExternalAsync(connection.ExternalId, ct);
         }
+
         query = query.Trim();
 
         if (query.Length is < 2 or > 100)

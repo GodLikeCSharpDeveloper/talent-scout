@@ -11,7 +11,7 @@ public enum CampaignStatus
     Stopped
 }
 
-public sealed class Campaign : IWorkspaceOwned
+public sealed class Campaign : IOwnedEntity
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "";
@@ -35,5 +35,5 @@ public sealed class Campaign : IWorkspaceOwned
     public Guid Version { get; set; } = Guid.NewGuid();
 
     [JsonIgnore]
-    public Guid OwnerId { get; set; } = WorkspaceScope.LegacyOwner;
+    public Guid OwnerId { get; set; } = DatabaseDefaults.LegacyOwner;
 }

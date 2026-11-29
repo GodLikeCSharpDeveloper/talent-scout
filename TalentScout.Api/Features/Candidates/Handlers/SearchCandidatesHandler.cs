@@ -1,9 +1,10 @@
-using TalentScout.Api.Features.Connections;
 using Ardalis.Result;
 using Ardalis.Result.FluentValidation;
 using FluentValidation;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Candidates.Requests;
 using TalentScout.Api.Features.Candidates.Responses;
+using TalentScout.Api.Features.Connections;
 using TalentScout.Api.Features.Pipeline.Handlers;
 using TalentScout.Api.Features.Realtime;
 using TalentScout.Api.Integrations.LinkedIn.Abstractions;
@@ -12,7 +13,9 @@ using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Candidates.Handlers;
 
-public sealed class SearchCandidatesHandler(LinkedInAccountContext accounts,
+public sealed class SearchCandidatesHandler(
+    ICurrentUser currentUser,
+    LinkedInAccountContext accounts,
     ICampaignRepository campaigns,
     ISearchBatchRepository batches,
     IAuditRepository audit,
@@ -33,7 +36,7 @@ public sealed class SearchCandidatesHandler(LinkedInAccountContext accounts,
         if (!validation.IsValid)
             return Result<SearchCandidatesResponse>.Invalid(validation.AsErrors());
 
-        var campaign = await campaigns.FindAsync(id, ct);
+        var campaign = await campaigns.FindAsync(id, ct, currentUser.Id);
 
         if (campaign is null)
             return Result<SearchCandidatesResponse>.NotFound("Campaign was not found.");
@@ -72,7 +75,7 @@ public sealed class SearchCandidatesHandler(LinkedInAccountContext accounts,
                 foreach (var reference in page.Profiles)
                 {
                     batch.ScannedCount++;
-                    var candidate = await candidates.FindByExternalIdAsync(reference.ExternalId, ct);
+                    var candidate = await candidates.FindByExternalIdAsync(reference.ExternalId, ct, currentUser.Id);
                     if (candidate is null)
                     {
                         var profile = await profiles.GetProfileAsync(reference.ExternalId, ct);
@@ -150,11 +153,11 @@ public sealed class SearchCandidatesHandler(LinkedInAccountContext accounts,
             {
                 unitOfWork.Clear();
                 using var recovery = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                var failed = await batches.FindAsync(batch.Id, recovery.Token);
+                var failed = await batches.FindAsync(batch.Id, recovery.Token, currentUser.Id);
                 if (failed is not null)
                 {
                     failed.Status = CandidateSearchBatchStatus.Failed;
-                    failed.AddedCount = await batches.CountEnrollmentsAsync(batch.Id, recovery.Token);
+                    failed.AddedCount = await batches.CountEnrollmentsAsync(batch.Id, recovery.Token, currentUser.Id);
                     failed.SkippedCount = batch.SkippedCount;
                     failed.ScannedCount = batch.ScannedCount;
                     failed.PagesScanned = batch.PagesScanned;
@@ -166,7 +169,7 @@ public sealed class SearchCandidatesHandler(LinkedInAccountContext accounts,
             }
             catch (Exception exception)
             {
-                logger.LogWarning("Could not record failed search batch {BatchId}: {ExceptionType}", batch.Id, exception.GetType().Name);
+                logger.LogFailure(exception, "Record failed search batch", batch.Id);
             }
 
             throw;

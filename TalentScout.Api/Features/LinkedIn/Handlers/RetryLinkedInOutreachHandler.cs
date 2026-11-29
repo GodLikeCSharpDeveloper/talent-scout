@@ -1,4 +1,5 @@
 using Ardalis.Result;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.LinkedIn.Requests;
 using TalentScout.Api.Features.Pipeline;
 using TalentScout.Data.Entities;
@@ -11,6 +12,7 @@ public sealed record RetryLinkedInOutreachRequest(bool ConfirmNotSent = false);
 public sealed record RetryLinkedInOutreachResponse(string Outcome);
 
 public sealed class RetryLinkedInOutreachHandler(
+    ICurrentUser currentUser,
     SynchronizeLinkedInHandler synchronize,
     IEnrollmentRepository enrollments,
     ILinkedInConversationRepository conversations,
@@ -27,14 +29,14 @@ public sealed class RetryLinkedInOutreachHandler(
         if (!synchronized.IsSuccess)
             return Result<RetryLinkedInOutreachResponse>.Conflict("Synchronization must succeed before retrying.");
 
-        var enrollment = (await enrollments.GetDetailsAsync(id, ct))!;
+        var enrollment = (await enrollments.GetDetailsAsync(id, ct, currentUser.Id))!;
 
         if (enrollment.Campaign.Status != CampaignStatus.Active || enrollment.ApprovalStatus == OutreachApprovalStatus.Excluded)
             return Result<RetryLinkedInOutreachResponse>.Conflict("Activate this campaign and approve the candidate before retrying.");
         if (!enrollment.Campaign.AutoApproveCandidates && enrollment.ApprovalStatus != OutreachApprovalStatus.Approved)
             return Result<RetryLinkedInOutreachResponse>.Conflict("Approve this candidate before retrying.");
 
-        var conversation = await conversations.FindForEnrollmentAsync(id, ct);
+        var conversation = await conversations.FindForEnrollmentAsync(id, ct, currentUser.Id);
 
         if (conversation?.ConnectionState == LinkedInConnectionState.Declined)
             return Result<RetryLinkedInOutreachResponse>.Conflict("Candidate declined the connection request. Resending is blocked.");
@@ -46,7 +48,7 @@ public sealed class RetryLinkedInOutreachHandler(
         if (conversation?.ConnectionState == LinkedInConnectionState.Pending)
             return Result<RetryLinkedInOutreachResponse>.Success(new RetryLinkedInOutreachResponse("AlreadySent"));
 
-        var outgoing = await messages.GetForSynchronizationAsync(id, ct);
+        var outgoing = await messages.GetForSynchronizationAsync(id, ct, currentUser.Id);
         var unresolved = outgoing.Where(x => x.Kind is MessageKind.Initial or MessageKind.Invitation &&
                                              x.Delivery is DeliveryStatus.Unknown or DeliveryStatus.Sending).ToArray();
         var uncertainInvitation = conversation?.ConnectionState is not (LinkedInConnectionState.Connected or LinkedInConnectionState.Withdrawn) && conversation?.ConnectionRequestDelivery is DeliveryStatus.Unknown or DeliveryStatus.Sending;
@@ -61,11 +63,11 @@ public sealed class RetryLinkedInOutreachHandler(
                 return Result<RetryLinkedInOutreachResponse>.Conflict("Delivery is still uncertain. Verify in LinkedIn and confirm that the previous attempt was not sent.");
 
             foreach (var message in unresolved)
-                await messages.ResetForRetryAsync(message.Id, ct);
+                await messages.ResetForRetryAsync(message.Id, ct, currentUser.Id);
         }
 
         if (conversation is not null && (withdrawn || uncertainInvitation) &&
-            !await conversations.ResetInvitationForRetryAsync(conversation.Id, ct))
+            !await conversations.ResetInvitationForRetryAsync(conversation.Id, ct, currentUser.Id))
             return Result<RetryLinkedInOutreachResponse>.Conflict("Connection request changed. Synchronize before retrying.");
 
         enrollment.NextContactAt = null;

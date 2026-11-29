@@ -1,7 +1,8 @@
 using TalentScout.Data.Persistence;
 
 namespace TalentScout.Data.Entities;
-public sealed class IntegrationLogin : IWorkspaceOwned
+
+public sealed class IntegrationLogin : IOwnedEntity
 {
     public string StateHash { get; set; } = "";
     public IntegrationProvider Provider { get; set; }
@@ -11,5 +12,5 @@ public sealed class IntegrationLogin : IWorkspaceOwned
     public DateTimeOffset ExpiresAt { get; set; }
     public DateTimeOffset? ConsumedAt { get; set; }
     public string? FailureReason { get; set; }
-    public Guid OwnerId { get; set; } = WorkspaceScope.LegacyOwner;
+    public Guid OwnerId { get; set; } = DatabaseDefaults.LegacyOwner;
 }

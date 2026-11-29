@@ -1,9 +1,11 @@
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Data.Entities;
 using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Pipeline.Handlers;
 
 public sealed class CandidateEnroller(
+    ICurrentUser currentUser,
     ICampaignRepository campaigns,
     ICandidateRepository candidates,
     IEnrollmentRepository enrollments,
@@ -14,22 +16,22 @@ public sealed class CandidateEnroller(
     {
         var created = await EnrollNewAsync(campaignId, candidateId, null, ct);
 
-        return created ?? await enrollments.FindForCandidateAsync(campaignId, candidateId, ct)
+        return created ?? await enrollments.FindForCandidateAsync(campaignId, candidateId, ct, currentUser.Id)
             ?? throw ApiException.Conflict("Candidate enrollment changed concurrently.");
     }
 
     public async Task<Enrollment?> EnrollNewAsync(Guid campaignId, Guid candidateId, Guid? searchBatchId, CancellationToken ct)
     {
-        var campaign = await campaigns.FindAsync(campaignId, ct) ?? throw ApiException.NotFound("Campaign");
+        var campaign = await campaigns.FindAsync(campaignId, ct, currentUser.Id) ?? throw ApiException.NotFound("Campaign");
 
         if (campaign.Status == CampaignStatus.Stopped)
             throw ApiException.Conflict("Campaign is stopped.");
-        if (!await candidates.ExistsAsync(candidateId, ct))
+        if (!await candidates.ExistsAsync(candidateId, ct, currentUser.Id))
             throw ApiException.NotFound("Candidate");
 
         var enrollment = new Enrollment { CampaignId = campaignId, CandidateId = candidateId, SearchBatchId = searchBatchId };
 
-        if (!await enrollments.TryAddAsync(enrollment, ct))
+        if (!await enrollments.TryAddAsync(enrollment, ct, currentUser.Id))
             return null;
 
         audit.Add(campaignId, enrollment.Id, "CandidateEnrolled");

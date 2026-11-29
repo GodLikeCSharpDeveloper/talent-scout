@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using TalentScout.Data.Exceptions;
 using TalentScout.Data.Repositories;
@@ -23,17 +24,31 @@ public sealed class UnitOfWork(AppDbContext db) : IUnitOfWork
         }
     }
 
-    public async Task<IDataTransaction> BeginTransactionAsync(CancellationToken ct) => new DataTransaction(await db.Database.BeginTransactionAsync(ct));
-
-    private sealed class DataTransaction(Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction) : IDataTransaction
+    public async Task<IDataTransaction> BeginTransactionAsync(CancellationToken ct)
     {
-        public Task CommitAsync(CancellationToken ct) => transaction.CommitAsync(ct);
-        public Task RollbackAsync(CancellationToken ct) => transaction.RollbackAsync(ct);
-        public ValueTask DisposeAsync() => transaction.DisposeAsync();
+        return new DataTransaction(await db.Database.BeginTransactionAsync(ct));
     }
 
     public void Clear()
     {
         db.ChangeTracker.Clear();
+    }
+
+    private sealed class DataTransaction(IDbContextTransaction transaction) : IDataTransaction
+    {
+        public Task CommitAsync(CancellationToken ct)
+        {
+            return transaction.CommitAsync(ct);
+        }
+
+        public Task RollbackAsync(CancellationToken ct)
+        {
+            return transaction.RollbackAsync(ct);
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            return transaction.DisposeAsync();
+        }
     }
 }

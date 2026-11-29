@@ -10,7 +10,7 @@ namespace TalentScout.Api.Features.LinkedIn.Handlers;
 
 public sealed class RegisterLinkedInWebhooksHandler(
     ILinkedInAdministration administration,
-    IOptions<LinkedInOptions> options,
+    IOptions<UnipileLinkedInOptions> options,
     IValidator<RegisterLinkedInWebhooksRequest> validator)
 {
     public async Task<Result<LinkedInWebhookRegistration>> HandleAsync(CancellationToken ct)

@@ -44,7 +44,8 @@ public sealed class UnipileHttpClient(HttpClient http, ILinkedInAccountHealth? h
             {
                 var status = (int)response.StatusCode;
                 var error = await ReadErrorAsync(response.Content, ct);
-                var reason = FormatError(error);
+                var diagnostics = FormatError(error);
+                var reason = PublicError(status, error?.Type, administration);
                 var limited = status == 429 || error?.Type == "errors/cannot_resend_yet";
                 DateTimeOffset? retryAt = null;
                 if (health is not null && !administration && (limited || status == 401))
@@ -58,9 +59,10 @@ public sealed class UnipileHttpClient(HttpClient http, ILinkedInAccountHealth? h
                 }
 
                 throw new ApiException(
-                    status is 408 or 429 or >= 500 ? 503 : status == 404 ? 404 : 409,
-                    $"Unipile rejected the operation (HTTP {status}). {reason}",
-                    retryAt);
+                    status is 408 or 429 or >= 500 ? 503 : status == 404 ? 404 : status == 400 && administration ? 502 : 409,
+                    reason,
+                    retryAt,
+                    diagnosticDetails: $"Unipile HTTP {status}; operation {method} {path.Split('?')[0]}; {diagnostics}");
             }
 
             if (health is not null && !administration)
@@ -75,17 +77,17 @@ public sealed class UnipileHttpClient(HttpClient http, ILinkedInAccountHealth? h
             return await response.Content.ReadFromJsonAsync<T>(JsonOptions, ct)
                    ?? throw new ApiException(502, "Unipile returned an empty response.");
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
-            throw new ApiException(502, "Unipile returned an invalid response.");
+            throw new ApiException(502, "Unipile returned an invalid response.", innerException: exception);
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
-            throw new ApiException(503, "Unipile could not be reached.");
+            throw new ApiException(503, "Unipile could not be reached.", innerException: exception);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (!ct.IsCancellationRequested)
         {
-            throw new ApiException(503, "Unipile request timed out.");
+            throw new ApiException(503, "Unipile request timed out.", innerException: exception);
         }
     }
 
@@ -102,10 +104,28 @@ public sealed class UnipileHttpClient(HttpClient http, ILinkedInAccountHealth? h
         return null;
     }
 
+    private static string PublicError(int status, string? type, bool administration)
+    {
+        if (type is "errors/cannot_resend_yet" or "errors/cannot_resend")
+            return "LinkedIn does not allow resending this invitation yet. Try again later.";
+
+        return status switch
+        {
+            401 when !administration => "LinkedIn connection expired. Reconnect the account in settings.",
+            401 or 403 when administration => "LinkedIn integration is unavailable. Check the server configuration.",
+            403 => "LinkedIn does not allow this action for the connected account.",
+            404 => "The LinkedIn resource was not found.",
+            408 or >= 500 => "LinkedIn is temporarily unavailable. Try again later.",
+            429 => "LinkedIn request limit reached. Try again later.",
+            _ when administration => "Could not connect LinkedIn. Check the server configuration or try again.",
+            _ => "LinkedIn could not complete this action. Check the account status and try again."
+        };
+    }
+
     private static string FormatError(UnipileErrorResponse? error)
     {
         var reason = string.Join(" ", new[] { error?.Type, error?.Title, error?.Detail }.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct());
 
-        return reason.Length == 0 ? "Check account connection, permissions and provider limits." : string.Concat(reason.Take(800).Select(x => char.IsControl(x) ? ' ' : x));
+        return reason.Length == 0 ? "Check account connection, permissions and provider limits." : string.Concat(reason.Take(2000).Select(x => char.IsControl(x) ? ' ' : x));
     }
 }

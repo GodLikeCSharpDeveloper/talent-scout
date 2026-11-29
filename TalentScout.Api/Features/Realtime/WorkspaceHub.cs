@@ -2,15 +2,18 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.SignalR;
-using TalentScout.Data.Repositories;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Authentication;
 using TalentScout.Api.Infrastructure.Security;
 using TalentScout.Data.Persistence;
+using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Realtime;
 
+[Authorize(Policy = AuthorizationPolicies.Session)]
 public sealed class WorkspaceHub(SessionConnections sessions) : Hub
 {
     public static string LegacyGroup => "legacy-workspace";
@@ -52,17 +55,20 @@ public sealed class WorkspaceHub(SessionConnections sessions) : Hub
 
 public sealed record RealtimeIdentity(Guid UserId, Guid? SessionId, string? LegacyKeyHash);
 
-public sealed class RealtimeTickets(IDataProtectionProvider protection, IOptions<SecurityOptions> security, WorkspaceScope workspace)
+public sealed class RealtimeTickets(IDataProtectionProvider protection, IOptions<SecurityOptions> security, ICurrentUser currentUser)
 {
     private readonly ITimeLimitedDataProtector protector = protection.CreateProtector("TalentScout.Realtime.v2").ToTimeLimitedDataProtector();
     private string KeyHash => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(security.Value.ApiKey)));
 
     public string Issue()
     {
-        if (workspace.UserId is not { } owner)
-            throw new ApiException(401, "Sign in to TalentScout.");
-
-        return protector.Protect(JsonSerializer.Serialize(new RealtimeIdentity(owner, workspace.SessionId, workspace.SessionId is null ? KeyHash : null)), TimeSpan.FromMinutes(1));
+        return protector.Protect(
+            JsonSerializer.Serialize(
+                new RealtimeIdentity(
+                    currentUser.Id,
+                    currentUser.SessionId,
+                    currentUser.SessionId is null ? KeyHash : null)),
+            TimeSpan.FromMinutes(1));
     }
 
     public RealtimeIdentity? Read(string ticket)
@@ -88,12 +94,25 @@ public sealed class RealtimeTickets(IDataProtectionProvider protection, IOptions
 
 public sealed class WorkspaceEvents(IHubContext<WorkspaceHub> hub, IServiceScopeFactory scopes, IOptions<SecurityOptions> security, ILogger<WorkspaceEvents> logger) : IWorkspaceChangePublisher
 {
+    public async Task ChangedAsync(string[] entities, IEnumerable<Guid> owners)
+    {
+        try
+        {
+            foreach (var owner in owners.Distinct())
+                await (await ClientsAsync(owner)).SendAsync("WorkspaceChanged", new { entities });
+        }
+        catch (Exception ex)
+        {
+            logger.LogFailure(ex, "Realtime notification");
+        }
+    }
+
     private async Task<IClientProxy> ClientsAsync(Guid owner)
     {
         using var scope = scopes.CreateScope();
         var ids = await scope.ServiceProvider.GetRequiredService<IIdentityRepository>().GetActiveSessionIdsAsync(owner);
         var groups = ids.Select(WorkspaceHub.SessionGroup).ToList();
-        if (security.Value.AllowLegacyApiKey && owner == WorkspaceScope.LegacyOwner)
+        if (security.Value.AllowLegacyApiKey && owner == DatabaseDefaults.LegacyOwner)
             groups.Add(WorkspaceHub.LegacyGroup);
 
         return hub.Clients.Groups(groups);
@@ -115,20 +134,7 @@ public sealed class WorkspaceEvents(IHubContext<WorkspaceHub> hub, IServiceScope
         }
         catch (Exception ex)
         {
-            logger.LogWarning("Realtime notification failed: {ExceptionType}", ex.GetType().Name);
-        }
-    }
-
-    public async Task ChangedAsync(string[] entities, IEnumerable<Guid> owners)
-    {
-        try
-        {
-            foreach (var owner in owners.Distinct())
-                await (await ClientsAsync(owner)).SendAsync("WorkspaceChanged", new { entities });
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning("Realtime notification failed: {ExceptionType}", ex.GetType().Name);
+            logger.LogFailure(ex, "Realtime notification");
         }
     }
 
@@ -141,7 +147,7 @@ public sealed class WorkspaceEvents(IHubContext<WorkspaceHub> hub, IServiceScope
         }
         catch (Exception ex)
         {
-            logger.LogWarning("Realtime progress failed: {ExceptionType}", ex.GetType().Name);
+            logger.LogFailure(ex, "Realtime progress", campaignId);
         }
     }
 }

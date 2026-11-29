@@ -1,5 +1,6 @@
 using Ardalis.Result;
 using Ardalis.Result.AspNetCore;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TalentScout.Api.Features.Interviews.Handlers;
 using TalentScout.Api.Features.Interviews.Requests;
@@ -7,6 +8,7 @@ using TalentScout.Data.Entities;
 
 namespace TalentScout.Api.Features.Interviews;
 
+[Authorize]
 [ApiController]
 [TranslateResultToActionResult]
 [Route("api/interviews")]

@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.WebUtilities;
-using TalentScout.Api.Features.Connections;
+using TalentScout.Api.Infrastructure.Http;
 using TalentScout.Api.Infrastructure.Security;
 using TalentScout.Api.Integrations.LinkedIn.Authentication;
 using TalentScout.Api.Integrations.LinkedIn.Options;
@@ -14,9 +14,9 @@ public sealed partial class LinkedInSignInService(
     IUnitOfWork unitOfWork,
     SessionService sessions,
     AccountService accounts,
-    IOptions<AuthenticationOptions> options,
-    IOptions<ConnectionOptions> connections,
-    IOptions<LinkedInOptions> unipile,
+    IOptions<LinkedInAuthOptions> options,
+    IOptions<PublicApiOptions> connections,
+    IOptions<UnipileLinkedInOptions> unipile,
     LinkedInOpenIdClient linkedIn,
     ILogger<LinkedInSignInService> logger)
 {
@@ -24,8 +24,8 @@ public sealed partial class LinkedInSignInService(
     private static readonly TimeSpan AttemptLifetime = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan ExchangeWindow = TimeSpan.FromMinutes(1);
 
-    private string RedirectUri => connections.Value.PublicBaseUrl.TrimEnd('/') + "/api/auth/callback/linkedin";
-    private bool Configured => options.Value.IsConfigured && !string.IsNullOrWhiteSpace(connections.Value.PublicBaseUrl) && unipile.Value.IsConfigured;
+    private string RedirectUri => connections.Value.BaseUrl.TrimEnd('/') + "/api/auth/callback/linkedin";
+    private bool Configured => options.Value.IsConfigured && !string.IsNullOrWhiteSpace(connections.Value.BaseUrl) && unipile.Value.IsConfigured;
 
     public async Task<SignInStart> StartAsync(SignInRequest request, CancellationToken ct)
     {
@@ -38,17 +38,16 @@ public sealed partial class LinkedInSignInService(
             throw new ApiException(400, "Invalid sign-in proof.");
 
         var state = Secrets.NewToken();
-        var nonce = Secrets.NewToken();
         identities.AddSignInAttempt(
             new SignInAttempt
             {
-                StateHash = Secrets.Hash(state), NonceHash = Secrets.Hash(nonce), ReturnUrl = request.ReturnUrl,
+                StateHash = Secrets.Hash(state), ReturnUrl = request.ReturnUrl,
                 ProofChallenge = request.ProofChallenge, ExpiresAt = DateTimeOffset.UtcNow.Add(AttemptLifetime)
             });
-        await identities.DeleteExpiredSignInAttemptsAsync(DateTimeOffset.UtcNow.AddDays(-1), ct);
+        await identities.DeleteExpiredSignInAttemptsAsync(DateTimeOffset.UtcNow, ct);
         await unitOfWork.SaveChangesAsync(ct);
 
-        return new SignInStart(AuthorizationUrl(state, nonce), state);
+        return new SignInStart(AuthorizationUrl(state), state);
     }
 
     public async Task<string> CompleteAsync(string state, string? code, string? error, CancellationToken ct)
@@ -68,28 +67,62 @@ public sealed partial class LinkedInSignInService(
         if (!claimed)
             throw new ApiException(409, "Sign-in link already used.");
 
-        if (error is not null || string.IsNullOrWhiteSpace(code))
-            return ResultUrl(attempt, state, null);
-
+        var completed = false;
         try
         {
-            var identity = await linkedIn.AuthenticateAsync(code, RedirectUri, attempt.NonceHash, ct);
+            if (error is not null || string.IsNullOrWhiteSpace(code))
+                return ResultUrl(attempt, state, null, "Sign-in was not completed. You can try again.");
+
+            var identity = await linkedIn.AuthenticateAsync(code, RedirectUri, ct);
+            if (!identity.IsSuccess)
+            {
+                var reason = string.Join(" ", identity.Errors);
+                logger.LogRejection("LinkedIn sign-in", reason);
+
+                return ResultUrl(attempt, state, null, reason);
+            }
+
             await using var transaction = await unitOfWork.BeginTransactionAsync(ct);
-            var user = await accounts.SignInAsync(identity, ct);
+            var user = await accounts.SignInAsync(identity.Value, ct);
             var completion = Secrets.NewToken();
             attempt.UserId = user.Id;
             attempt.CompletionCodeHash = Secrets.Hash(completion);
             attempt.CompletedAt = DateTimeOffset.UtcNow;
+            attempt.ExpiresAt = DateTimeOffset.UtcNow.Add(ExchangeWindow);
             await unitOfWork.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
+            completed = true;
 
             return ResultUrl(attempt, state, completion);
         }
-        catch (Exception exception) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            logger.LogWarning("LinkedIn sign-in failed: {ExceptionType}", exception.GetType().Name);
+            throw;
+        }
+        catch (Exception exception)
+        {
+            logger.LogFailure(exception, "LinkedIn sign-in", ct: ct);
 
-            return ResultUrl(attempt, state, null);
+            return ResultUrl(attempt, state, null, "Sign-in failed. Check the server logs for details.");
+        }
+        finally
+        {
+            if (!completed)
+                await RemoveAttemptAsync(stateHash);
+        }
+    }
+
+    private async Task RemoveAttemptAsync(string stateHash)
+    {
+        try
+        {
+            unitOfWork.Clear();
+            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await identities.DeleteSignInAttemptAsync(stateHash, cleanup.Token);
+        }
+        catch (Exception exception)
+        {
+            logger.LogFailure(exception, "Clean up sign-in attempt");
         }
     }
 
@@ -110,9 +143,9 @@ public sealed partial class LinkedInSignInService(
             throw new ApiException(401, "Sign-in code already used.");
 
         var (token, session) = await sessions.CreateAsync(attempt.UserId!.Value, ct);
-        await transaction.CommitAsync(ct);
-
         var account = await accounts.GetAsync(session.UserId, ct);
+        await identities.DeleteSignInAttemptAsync(attempt.StateHash, ct);
+        await transaction.CommitAsync(ct);
 
         return new SignInSession(
             token,
@@ -122,22 +155,22 @@ public sealed partial class LinkedInSignInService(
             account.LinkedInConnectionRequired);
     }
 
-    private string AuthorizationUrl(string state, string nonce)
+    private string AuthorizationUrl(string state)
     {
         return QueryHelpers.AddQueryString(
             "https://www.linkedin.com/oauth/v2/authorization",
             new Dictionary<string, string?>
             {
-                ["response_type"] = "code", ["client_id"] = options.Value.LinkedInClientId, ["redirect_uri"] = RedirectUri,
-                ["scope"] = "openid profile email", ["state"] = state, ["nonce"] = nonce
+                ["response_type"] = "code", ["client_id"] = options.Value.ClientId, ["redirect_uri"] = RedirectUri,
+                ["scope"] = "openid profile email", ["state"] = state
             });
     }
 
-    private static string ResultUrl(SignInAttempt attempt, string state, string? code)
+    private static string ResultUrl(SignInAttempt attempt, string state, string? code, string? message = null)
     {
         return QueryHelpers.AddQueryString(
             attempt.ReturnUrl,
-            new Dictionary<string, string?> { ["state"] = state, ["code"] = code, ["status"] = code is null ? "error" : "signed-in" });
+            new Dictionary<string, string?> { ["state"] = state, ["code"] = code, ["status"] = code is null ? "error" : "signed-in", ["message"] = message });
     }
 
     [GeneratedRegex("^[A-Za-z0-9_-]{43}$")]

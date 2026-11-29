@@ -2,6 +2,7 @@ using TalentScout.Api.Integrations.Ai.Models;
 using TalentScout.Api.Integrations.LinkedIn.Models;
 
 namespace TalentScout.Api.Integrations.Ai.Abstractions;
+
 public interface IRecruitmentAi
 {
     Task<ProfileAssessment> AssessProfileAsync(Vacancy vacancy, CandidateProfile profile, CancellationToken ct);

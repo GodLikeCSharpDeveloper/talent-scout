@@ -1,19 +1,26 @@
-using TalentScout.Data.Repositories;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Integrations.LinkedIn.Abstractions;
 using TalentScout.Data.Entities;
-using TalentScout.Data.Persistence;
+using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Connections;
-public sealed class LinkedInAccountContext(IIntegrationConnectionRepository connections) : ILinkedInAccount
+
+public sealed class LinkedInAccountContext(ICurrentUser currentUser, IIntegrationConnectionRepository connections) : ILinkedInAccount
 {
     private string? accountId;
+    private Guid? ownerId;
 
     public async Task<string> GetIdAsync(CancellationToken ct)
     {
         if (accountId is not null)
             return accountId;
 
-        var connected = await connections.GetConnectedAsync(IntegrationProvider.LinkedIn, null, ct);
+        var owner = ownerId ?? (currentUser.IsAuthenticated ? currentUser.Id : null);
+
+        if (owner is null)
+            throw new ApiException(409, "Choose a LinkedIn account for this operation.");
+
+        var connected = await connections.GetConnectedAsync(IntegrationProvider.LinkedIn, null, ct, owner);
 
         return accountId = connected.Count == 1
             ? connected[0].ExternalId
@@ -26,9 +33,10 @@ public sealed class LinkedInAccountContext(IIntegrationConnectionRepository conn
 
     public async Task SelectCampaignAsync(Campaign campaign, CancellationToken ct)
     {
+        ownerId = campaign.OwnerId;
         if (campaign.LinkedInConnectionId is { } id)
         {
-            var connection = await connections.FindAsync(id, ct);
+            var connection = await connections.FindAsync(id, ct, campaign.OwnerId);
 
             if (connection is null || connection.Provider != IntegrationProvider.LinkedIn || connection.Status != IntegrationStatus.Connected)
                 throw new ApiException(409, "Reconnect the campaign's LinkedIn account in settings.");
@@ -38,15 +46,22 @@ public sealed class LinkedInAccountContext(IIntegrationConnectionRepository conn
         else
         {
             accountId = await GetIdAsync(ct);
-            campaign.LinkedInConnectionId = (await connections.FindByExternalIdAsync(IntegrationProvider.LinkedIn, accountId, ct))!.Id;
+            campaign.LinkedInConnectionId = (await connections.FindByExternalIdAsync(IntegrationProvider.LinkedIn, accountId, ct, campaign.OwnerId))!.Id;
         }
     }
 
     public async Task SelectExternalAsync(string externalId, CancellationToken ct)
     {
-        if (await connections.FindByExternalIdAsync(IntegrationProvider.LinkedIn, externalId, ct) is null)
+        var connection = await connections.FindByExternalIdAsync(
+            IntegrationProvider.LinkedIn,
+            externalId,
+            ct,
+            currentUser.IsAuthenticated ? currentUser.Id : null);
+
+        if (connection is null)
             throw new ApiException(403, "Unknown LinkedIn connection.");
 
         accountId = externalId;
+        ownerId = connection.OwnerId;
     }
 }

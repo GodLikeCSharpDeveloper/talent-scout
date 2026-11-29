@@ -1,4 +1,5 @@
 namespace TalentScout.Data.Entities;
+
 public sealed class ApplicationSession
 {
     public Guid Id { get; set; } = Guid.NewGuid();

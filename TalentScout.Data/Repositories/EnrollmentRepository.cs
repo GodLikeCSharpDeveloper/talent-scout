@@ -19,36 +19,36 @@ public sealed class EnrollmentRepository(AppDbContext db) : IEnrollmentRepositor
         return db.Enrollments.SingleOrDefaultAsync(x => x.InterviewBookingToken == token, ct);
     }
 
-    public async Task<Enrollment?> FindAsync(Guid id, CancellationToken ct)
+    public async Task<Enrollment?> FindAsync(Guid id, CancellationToken ct, Guid? ownerId = null)
     {
-        return await db.Enrollments.FindAsync([id], ct);
+        return await Query(ownerId).SingleOrDefaultAsync(x => x.Id == id, ct);
     }
 
-    public Task<Enrollment?> FindForCandidateAsync(Guid campaignId, Guid candidateId, CancellationToken ct)
+    public Task<Enrollment?> FindForCandidateAsync(Guid campaignId, Guid candidateId, CancellationToken ct, Guid? ownerId = null)
     {
-        return db.Enrollments.SingleOrDefaultAsync(x => x.CampaignId == campaignId && x.CandidateId == candidateId, ct);
+        return Query(ownerId).SingleOrDefaultAsync(x => x.CampaignId == campaignId && x.CandidateId == candidateId, ct);
     }
 
-    public Task<Enrollment?> GetDetailsAsync(Guid id, CancellationToken ct)
+    public Task<Enrollment?> GetDetailsAsync(Guid id, CancellationToken ct, Guid? ownerId = null)
     {
-        return db.Enrollments.Include(x => x.Campaign).Include(x => x.Candidate)
+        return Query(ownerId).Include(x => x.Campaign).Include(x => x.Candidate)
             .SingleOrDefaultAsync(x => x.Id == id, ct);
     }
 
-    public Task<bool> ExistsAsync(Guid id, CancellationToken ct)
+    public Task<bool> ExistsAsync(Guid id, CancellationToken ct, Guid? ownerId = null)
     {
-        return db.Enrollments.AnyAsync(x => x.Id == id, ct);
+        return Query(ownerId).AnyAsync(x => x.Id == id, ct);
     }
 
-    public Task<List<CampaignCandidateRecord>> GetCampaignPageAsync(CampaignCandidateQuery query, int skip, int take, CancellationToken ct)
+    public Task<List<CampaignCandidateRecord>> GetCampaignPageAsync(CampaignCandidateQuery query, int skip, int take, CancellationToken ct, Guid? ownerId = null)
     {
-        return SortCandidates(ReadCandidateRecords(FilterCandidates(query)), query).Skip(skip).Take(take).ToListAsync(ct);
+        return SortCandidates(ReadCandidateRecords(FilterCandidates(query, ownerId)), query).Skip(skip).Take(take).ToListAsync(ct);
     }
 
-    public async Task<CampaignCandidatePage> GetCandidatePageAsync(CampaignCandidateQuery query, int page, int pageSize, CancellationToken ct)
+    public async Task<CampaignCandidatePage> GetCandidatePageAsync(CampaignCandidateQuery query, int page, int pageSize, CancellationToken ct, Guid? ownerId = null)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var filtered = FilterCandidates(query);
+        var filtered = FilterCandidates(query, ownerId);
         var total = await filtered.CountAsync(ct);
         var currentPage = Math.Clamp(page, 1, Math.Max(1, (int)Math.Ceiling(total / (double)pageSize)));
         var items = await SortCandidates(ReadCandidateRecords(filtered), query).Skip((currentPage - 1) * pageSize).Take(pageSize).ToListAsync(ct);
@@ -99,17 +99,17 @@ public sealed class EnrollmentRepository(AppDbContext db) : IEnrollmentRepositor
         await db.Enrollments.Where(x => x.Id == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.NextContactAt, x => x.NextContactAt > nextAttempt ? x.NextContactAt : nextAttempt), ct);
     }
 
-    public Task ReloadAsync(Enrollment enrollment, CancellationToken ct)
+    public Task ReloadAsync(Enrollment enrollment, CancellationToken ct, Guid? ownerId = null)
     {
         return db.Entry(enrollment).ReloadAsync(ct);
     }
 
-    public Task<List<Enrollment>> GetSelectedAsync(Guid campaignId, IReadOnlyList<Guid> ids, CancellationToken ct)
+    public Task<List<Enrollment>> GetSelectedAsync(Guid campaignId, IReadOnlyList<Guid> ids, CancellationToken ct, Guid? ownerId = null)
     {
-        return db.Enrollments.Where(x => x.CampaignId == campaignId && ids.Contains(x.Id)).ToListAsync(ct);
+        return Query(ownerId).Where(x => x.CampaignId == campaignId && ids.Contains(x.Id)).ToListAsync(ct);
     }
 
-    public async Task<bool> TryAddAsync(Enrollment enrollment, CancellationToken ct)
+    public async Task<bool> TryAddAsync(Enrollment enrollment, CancellationToken ct, Guid? ownerId = null)
     {
         var inserted = await db.Database.ExecuteSqlInterpolatedAsync(
             $@"
@@ -130,9 +130,9 @@ public sealed class EnrollmentRepository(AppDbContext db) : IEnrollmentRepositor
         db.Enrollments.Add(enrollment);
     }
 
-    private IQueryable<Enrollment> FilterCandidates(CampaignCandidateQuery filter)
+    private IQueryable<Enrollment> FilterCandidates(CampaignCandidateQuery filter, Guid? ownerId)
     {
-        var query = db.Enrollments.AsNoTracking().Where(x => x.CampaignId == filter.CampaignId);
+        var query = Query(ownerId).AsNoTracking().Where(x => x.CampaignId == filter.CampaignId);
         if (filter.Status.HasValue)
             query = query.Where(x => x.Status == filter.Status);
         if (filter.SearchBatchId.HasValue)
@@ -181,6 +181,7 @@ public sealed class EnrollmentRepository(AppDbContext db) : IEnrollmentRepositor
 
         return descending ? query.OrderByDescending(stage) : query.OrderBy(stage);
     }
+
     private IQueryable<CampaignCandidateRecord> ReadCandidateRecords(IQueryable<Enrollment> query)
     {
         var rows = query.Select(x => new
@@ -263,5 +264,10 @@ public sealed class EnrollmentRepository(AppDbContext db) : IEnrollmentRepositor
     private static Task<List<Guid>> TakePendingIdsAsync(IQueryable<Enrollment> query, int limit, CancellationToken ct)
     {
         return query.OrderBy(x => x.NextContactAt ?? x.CreatedAt).ThenBy(x => x.Id).Take(limit).Select(x => x.Id).ToListAsync(ct);
+    }
+
+    private IQueryable<Enrollment> Query(Guid? ownerId)
+    {
+        return db.Enrollments.Where(x => ownerId == null || x.Campaign.OwnerId == ownerId);
     }
 }

@@ -1,6 +1,6 @@
 using FluentValidation;
 using Microsoft.AspNetCore.DataProtection;
-using TalentScout.Api.Features.Connections;
+using TalentScout.Api.Infrastructure.Http;
 using TalentScout.Api.Integrations.LinkedIn.Abstractions;
 using TalentScout.Api.Integrations.LinkedIn.Models;
 using TalentScout.Api.Integrations.LinkedIn.Options;
@@ -16,33 +16,33 @@ public static class LinkedInServiceCollectionExtensions
 {
     public static IServiceCollection AddLinkedInIntegration(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddOptions<LinkedInOptions>().Bind(configuration.GetSection("LinkedIn"))
-            .Validate(x => x.Provider is "Disabled" or "Unipile", "LinkedIn:Provider must be Disabled or Unipile.")
+        services.AddOptions<UnipileLinkedInOptions>().Bind(configuration.GetSection("UnipileLinkedIn"))
+            .Validate(x => x.Provider is "Disabled" or "Unipile", "UnipileLinkedIn:Provider must be Disabled or Unipile.")
             .Validate<IHostEnvironment>(
                 (x, environment) => string.IsNullOrWhiteSpace(x.TestProfileIdentifier) || environment.IsDevelopment(),
-                "LinkedIn:TestProfileIdentifier is only allowed in Development.")
+                "UnipileLinkedIn:TestProfileIdentifier is only allowed in Development.")
             .Validate(
                 x => string.IsNullOrWhiteSpace(x.TestProfileIdentifier) ||
                      (x.TestProfileIdentifier.Length <= 300 && x.TestProfileIdentifier.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')),
-                "LinkedIn:TestProfileIdentifier must be the public profile identifier, without a URL or query parameters.")
+                "UnipileLinkedIn:TestProfileIdentifier must be the public profile identifier, without a URL or query parameters.")
             .Validate(
                 x => !x.IsConfigured || (Uri.TryCreate(x.BaseUrl, UriKind.Absolute, out var uri) &&
                                          uri.Scheme == Uri.UriSchemeHttps && string.IsNullOrEmpty(uri.UserInfo) && uri.AbsolutePath == "/" &&
                                          string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment)),
-                "LinkedIn:BaseUrl must be the HTTPS Unipile DSN origin, without an API path.")
+                "UnipileLinkedIn:BaseUrl must be the HTTPS Unipile DSN origin, without an API path.")
             .Validate(
                 x => !x.IsConfigured || x.WebhookSecret.Length >= 32,
-                "Configure a LinkedIn:WebhookSecret of at least 32 characters.")
+                "Configure a UnipileLinkedIn:WebhookSecret of at least 32 characters.")
             .ValidateOnStart();
-        services.AddOptions<LinkedInOptions>().PostConfigure<IOptions<ConnectionOptions>>((x, options) =>
+        services.AddOptions<UnipileLinkedInOptions>().PostConfigure<IOptions<PublicApiOptions>>((x, options) =>
         {
-            if (!string.IsNullOrWhiteSpace(options.Value.PublicBaseUrl))
-                x.WebhookUrl = options.Value.PublicBaseUrl.TrimEnd('/') + "/api/webhooks/unipile";
+            if (!string.IsNullOrWhiteSpace(options.Value.BaseUrl))
+                x.WebhookUrl = options.Value.BaseUrl.TrimEnd('/') + "/api/webhooks/unipile";
         });
         services.AddDataProtection().SetApplicationName("TalentScout");
         services.AddHttpClient<IUnipileHttpClient, UnipileHttpClient>((provider, http) =>
         {
-            var settings = provider.GetRequiredService<IOptions<LinkedInOptions>>().Value;
+            var settings = provider.GetRequiredService<IOptions<UnipileLinkedInOptions>>().Value;
             if (settings.IsConfigured)
             {
                 http.BaseAddress = new Uri(settings.BaseUrl.TrimEnd('/') + "/api/v1/");
@@ -59,7 +59,7 @@ public static class LinkedInServiceCollectionExtensions
         services.AddScoped<ILinkedInAccountAuthentication, UnipileAccountAuthentication>();
         services.AddScoped<ILinkedInAdministration, UnipileAdministrationAdapter>();
         services.AddScoped<DisabledLinkedInGateway>();
-        var configured = configuration["LinkedIn:Provider"] == "Unipile" && !string.IsNullOrWhiteSpace(configuration["LinkedIn:ApiKey"]);
+        var configured = configuration["UnipileLinkedIn:Provider"] == "Unipile" && !string.IsNullOrWhiteSpace(configuration["UnipileLinkedIn:ApiKey"]);
         if (configured)
         {
             services.AddScoped<ILinkedInGateway, UnipileLinkedInGateway>();

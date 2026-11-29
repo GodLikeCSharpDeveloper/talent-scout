@@ -1,9 +1,10 @@
-using Microsoft.AspNetCore.Authentication;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Authentication;
 using TalentScout.Api.Features.Realtime;
 using TalentScout.Api.Integrations.LinkedIn.Authentication;
-using AuthenticationOptions = TalentScout.Api.Features.Authentication.AuthenticationOptions;
 
 namespace TalentScout.Api.Infrastructure.Security;
 
@@ -15,10 +16,35 @@ public static class AuthenticationServiceCollectionExtensions
         services.AddScoped<SessionService>();
         services.AddScoped<LinkedInSignInService>();
         services.AddScoped<AccountService>();
+        services.AddHttpContextAccessor();
+        services.AddScoped<ICurrentUser, HttpCurrentUser>();
         services.AddAuthentication(SessionAuthenticationHandler.SchemeName)
-            .AddScheme<AuthenticationSchemeOptions, SessionAuthenticationHandler>(SessionAuthenticationHandler.SchemeName, _ => { });
+            .AddScheme<AuthenticationSchemeOptions, SessionAuthenticationHandler>(SessionAuthenticationHandler.SchemeName, _ => { })
+            .AddScheme<AuthenticationSchemeOptions, UnipileWebhookAuthenticationHandler>(UnipileWebhookAuthenticationHandler.SchemeName, _ => { });
+        services.AddAuthorization(options =>
+        {
+            var workspace = new AuthorizationPolicyBuilder(SessionAuthenticationHandler.SchemeName)
+                .RequireAuthenticatedUser().AddRequirements(new LinkedInConnectionRequirement()).Build();
+            options.DefaultPolicy = workspace;
+            options.FallbackPolicy = workspace;
+            options.AddPolicy(
+                AuthorizationPolicies.Session,
+                policy => policy
+                    .AddAuthenticationSchemes(SessionAuthenticationHandler.SchemeName).RequireAuthenticatedUser());
+            options.AddPolicy(
+                AuthorizationPolicies.ConnectAccount,
+                policy => policy
+                    .AddAuthenticationSchemes(SessionAuthenticationHandler.SchemeName).RequireAuthenticatedUser()
+                    .AddRequirements(new LinkedInConnectionRequirement(true)));
+            options.AddPolicy(
+                AuthorizationPolicies.UnipileWebhook,
+                policy => policy
+                    .AddAuthenticationSchemes(UnipileWebhookAuthenticationHandler.SchemeName).RequireAuthenticatedUser());
+        });
+        services.AddScoped<IAuthorizationHandler, LinkedInConnectionAuthorizationHandler>();
+        services.AddSingleton<IAuthorizationMiddlewareResultHandler, AuthorizationResultHandler>();
         services.AddSingleton<SessionConnections>();
-        services.AddOptions<AuthenticationOptions>().BindConfiguration("Authentication");
+        services.AddOptions<LinkedInAuthOptions>().BindConfiguration("LinkedInAuth");
         services.AddSingleton<LinkedInIdentityValidator>();
         services.AddHttpClient<LinkedInOpenIdClient>(http =>
             {
@@ -38,6 +64,7 @@ public static class AuthenticationServiceCollectionExtensions
         });
         services.AddOptions<SecurityOptions>().BindConfiguration("Security")
             .Validate(x => !x.AllowLegacyApiKey || x.ApiKey.Length >= 32, "Security:ApiKey must contain at least 32 characters when legacy access is enabled.").ValidateOnStart();
+
         return services;
     }
 }

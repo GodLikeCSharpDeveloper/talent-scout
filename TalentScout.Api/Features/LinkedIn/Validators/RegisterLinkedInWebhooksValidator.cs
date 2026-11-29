@@ -10,6 +10,6 @@ public sealed class RegisterLinkedInWebhooksValidator : AbstractValidator<Regist
         RuleFor(x => x.Url).NotEmpty().Must(value => Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
                                                      uri.Scheme == Uri.UriSchemeHttps && string.IsNullOrEmpty(uri.UserInfo) && string.IsNullOrEmpty(uri.Query) &&
                                                      string.IsNullOrEmpty(uri.Fragment) && uri.AbsolutePath.TrimEnd('/') == "/api/webhooks/unipile")
-            .WithMessage("Set LinkedIn:WebhookUrl to the public HTTPS /api/webhooks/unipile endpoint.");
+            .WithMessage("Set UnipileLinkedIn:WebhookUrl to the public HTTPS /api/webhooks/unipile endpoint.");
     }
 }

@@ -1,3 +1,4 @@
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Connections;
 using TalentScout.Api.Features.Conversations.Handlers;
 using TalentScout.Api.Features.LinkedIn.Handlers;
@@ -12,11 +13,12 @@ using IResult = Ardalis.Result.IResult;
 namespace TalentScout.Api.Features.Pipeline;
 
 public sealed class StartFirstContact(
+    ICurrentUser currentUser,
     LinkedInAccountContext accounts,
     ILinkedInContacts contacts,
     ILinkedInConversationRepository conversations,
     IEnrollmentRepository enrollments,
-    IOptions<LinkedInOptions> options,
+    IOptions<UnipileLinkedInOptions> options,
     SendConnectionRequestHandler connect,
     SendIntroductionHandler introduce)
 {
@@ -27,7 +29,7 @@ public sealed class StartFirstContact(
         if (!options.Value.IsConfigured)
             throw new ApiException(503, "LinkedIn provider is not configured.");
 
-        var conversation = await conversations.FindForEnrollmentAsync(enrollment.Id, ct);
+        var conversation = await conversations.FindForEnrollmentAsync(enrollment.Id, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
 
         if (conversation?.ConnectionState.IsClosed() == true)
             return null;

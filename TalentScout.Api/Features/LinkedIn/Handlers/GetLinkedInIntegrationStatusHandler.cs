@@ -1,18 +1,18 @@
 using Ardalis.Result;
-using TalentScout.Data.Repositories;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.LinkedIn.Responses;
 using TalentScout.Api.Integrations.LinkedIn.Abstractions;
 using TalentScout.Api.Integrations.LinkedIn.Options;
 using TalentScout.Data.Entities;
-using TalentScout.Data.Persistence;
+using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.LinkedIn.Handlers;
 
-public sealed class GetLinkedInIntegrationStatusHandler(IOptions<LinkedInOptions> options, ILinkedInAccountHealth health, IIntegrationConnectionRepository connections)
+public sealed class GetLinkedInIntegrationStatusHandler(ICurrentUser currentUser, IOptions<UnipileLinkedInOptions> options, ILinkedInAccountHealth health, IIntegrationConnectionRepository connections)
 {
     public async Task<Result<LinkedInIntegrationStatusResponse>> HandleAsync(CancellationToken ct)
     {
-        var ids = await connections.GetConnectedAsync(IntegrationProvider.LinkedIn, null, ct);
+        var ids = await connections.GetConnectedAsync(IntegrationProvider.LinkedIn, null, ct, currentUser.Id);
 
         return Result<LinkedInIntegrationStatusResponse>.Success(
             new LinkedInIntegrationStatusResponse(

@@ -17,7 +17,7 @@ public enum IntegrationStatus
     Disconnected
 }
 
-public sealed class IntegrationConnection : IWorkspaceOwned
+public sealed class IntegrationConnection : IOwnedEntity
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public IntegrationProvider Provider { get; set; }
@@ -26,6 +26,7 @@ public sealed class IntegrationConnection : IWorkspaceOwned
     public IntegrationStatus Status { get; set; } = IntegrationStatus.Connected;
 
     public string? LastError { get; set; }
+
     [JsonIgnore]
     public string? ProtectedAccessToken { get; set; }
 
@@ -35,5 +36,5 @@ public sealed class IntegrationConnection : IWorkspaceOwned
     public DateTimeOffset? TokenExpiresAt { get; set; }
     public string? SchedulingUrl { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
-    public Guid OwnerId { get; set; } = WorkspaceScope.LegacyOwner;
+    public Guid OwnerId { get; set; } = DatabaseDefaults.LegacyOwner;
 }

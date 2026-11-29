@@ -1,6 +1,7 @@
 using Ardalis.Result;
 using Ardalis.Result.FluentValidation;
 using FluentValidation;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Pipeline.Requests;
 using TalentScout.Api.Features.Pipeline.Responses;
 using TalentScout.Data.Entities;
@@ -9,6 +10,7 @@ using TalentScout.Data.Repositories;
 namespace TalentScout.Api.Features.Pipeline.Handlers;
 
 public sealed class StartOutreachHandler(
+    ICurrentUser currentUser,
     ICampaignRepository campaigns,
     IEnrollmentRepository enrollments,
     IAuditRepository audit,
@@ -22,14 +24,14 @@ public sealed class StartOutreachHandler(
         if (!validation.IsValid)
             return Result<StartOutreachResponse>.Invalid(validation.AsErrors());
 
-        var campaign = await campaigns.FindAsync(id, ct);
+        var campaign = await campaigns.FindAsync(id, ct, currentUser.Id);
 
         if (campaign is null)
             return Result<StartOutreachResponse>.NotFound("Campaign was not found.");
         if (campaign.Status is CampaignStatus.Paused or CampaignStatus.Stopped)
             return Result<StartOutreachResponse>.Conflict("Resume a paused campaign before starting outreach. Stopped campaigns cannot be restarted.");
 
-        var selected = await enrollments.GetSelectedAsync(id, request.EnrollmentIds, ct);
+        var selected = await enrollments.GetSelectedAsync(id, request.EnrollmentIds, ct, currentUser.Id);
 
         if (selected.Count != request.EnrollmentIds.Count)
             return Result<StartOutreachResponse>.NotFound("Some selected candidates do not belong to this campaign.");

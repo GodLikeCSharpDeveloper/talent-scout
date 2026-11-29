@@ -31,10 +31,10 @@ public sealed class LinkedInConversationRepository(AppDbContext db) : ILinkedInC
             .OrderBy(x => x.NextSynchronizationAt ?? x.CreatedAt).ThenBy(x => x.Id).Take(limit).Select(x => x.EnrollmentId).ToListAsync(ct);
     }
 
-    public async Task<bool> TryAcquireSynchronizationAsync(Guid id, DateTimeOffset now, CancellationToken ct)
+    public async Task<bool> TryAcquireSynchronizationAsync(Guid id, DateTimeOffset now, CancellationToken ct, Guid? ownerId = null)
     {
-        var acquired = await db.LinkedInConversations.Where(x => x.Id == id &&
-                                                                 (x.SynchronizationLeaseUntil == null || x.SynchronizationLeaseUntil <= now))
+        var acquired = await Query(ownerId).Where(x => x.Id == id &&
+                                                       (x.SynchronizationLeaseUntil == null || x.SynchronizationLeaseUntil <= now))
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.SynchronizationLeaseUntil, now.AddMinutes(10)).SetProperty(x => x.Version, Guid.NewGuid()), ct);
 
         if (acquired == 0)
@@ -47,20 +47,20 @@ public sealed class LinkedInConversationRepository(AppDbContext db) : ILinkedInC
         return true;
     }
 
-    public Task ReleaseSynchronizationAsync(Guid id, DateTimeOffset leaseUntil, DateTimeOffset next, string error, CancellationToken ct)
+    public Task ReleaseSynchronizationAsync(Guid id, DateTimeOffset leaseUntil, DateTimeOffset next, string error, CancellationToken ct, Guid? ownerId = null)
     {
-        return db.LinkedInConversations.Where(x => x.Id == id && x.SynchronizationLeaseUntil == leaseUntil)
+        return Query(ownerId).Where(x => x.Id == id && x.SynchronizationLeaseUntil == leaseUntil)
             .ExecuteUpdateAsync(
                 s => s.SetProperty(x => x.SynchronizationLeaseUntil, (DateTimeOffset?)null)
                     .SetProperty(x => x.NextSynchronizationAt, next).SetProperty(x => x.SynchronizationError, error).SetProperty(x => x.Version, Guid.NewGuid()),
                 ct);
     }
 
-    public async Task<bool> ResetInvitationForRetryAsync(Guid id, CancellationToken ct)
+    public async Task<bool> ResetInvitationForRetryAsync(Guid id, CancellationToken ct, Guid? ownerId = null)
     {
-        var updated = await db.LinkedInConversations.Where(x => x.Id == id && x.SynchronizationLeaseUntil == null &&
-                                                                x.ConnectionState != LinkedInConnectionState.Declined && x.ConnectionState != LinkedInConnectionState.Inactive &&
-                                                                (x.ConnectionState == LinkedInConnectionState.Withdrawn || x.ConnectionRequestDelivery == DeliveryStatus.Unknown || x.ConnectionRequestDelivery == DeliveryStatus.Sending))
+        var updated = await Query(ownerId).Where(x => x.Id == id && x.SynchronizationLeaseUntil == null &&
+                                                      x.ConnectionState != LinkedInConnectionState.Declined && x.ConnectionState != LinkedInConnectionState.Inactive &&
+                                                      (x.ConnectionState == LinkedInConnectionState.Withdrawn || x.ConnectionRequestDelivery == DeliveryStatus.Unknown || x.ConnectionRequestDelivery == DeliveryStatus.Sending))
             .ExecuteUpdateAsync(
                 s => s.SetProperty(x => x.ConnectionRequestDelivery, (DeliveryStatus?)null)
                     .SetProperty(x => x.ConnectionRequestedAt, (DateTimeOffset?)null).SetProperty(x => x.InvitationId, (string?)null)
@@ -73,22 +73,22 @@ public sealed class LinkedInConversationRepository(AppDbContext db) : ILinkedInC
         return updated == 1;
     }
 
-    public Task<LinkedInConversation?> FindForEnrollmentAsync(Guid enrollmentId, CancellationToken ct)
+    public Task<LinkedInConversation?> FindForEnrollmentAsync(Guid enrollmentId, CancellationToken ct, Guid? ownerId = null)
     {
-        return db.LinkedInConversations.SingleOrDefaultAsync(x => x.EnrollmentId == enrollmentId, ct);
+        return Query(ownerId).SingleOrDefaultAsync(x => x.EnrollmentId == enrollmentId, ct);
     }
 
-    public Task<LinkedInConversation?> FindByChatAsync(string accountId, string chatId, CancellationToken ct)
+    public Task<LinkedInConversation?> FindByChatAsync(string accountId, string chatId, CancellationToken ct, Guid? ownerId = null)
     {
-        return db.LinkedInConversations.SingleOrDefaultAsync(x => x.AccountId == accountId && x.ChatId == chatId, ct);
+        return Query(ownerId).SingleOrDefaultAsync(x => x.AccountId == accountId && x.ChatId == chatId, ct);
     }
 
-    public Task<LinkedInConversation?> FindByRecipientAsync(string accountId, string recipientId, CancellationToken ct)
+    public Task<LinkedInConversation?> FindByRecipientAsync(string accountId, string recipientId, CancellationToken ct, Guid? ownerId = null)
     {
-        return db.LinkedInConversations.SingleOrDefaultAsync(x => x.AccountId == accountId && x.RecipientId == recipientId, ct);
+        return Query(ownerId).SingleOrDefaultAsync(x => x.AccountId == accountId && x.RecipientId == recipientId, ct);
     }
 
-    public async Task<LinkedInConversation> ReserveAsync(Guid enrollmentId, string accountId, string recipientId, CancellationToken ct)
+    public async Task<LinkedInConversation> ReserveAsync(Guid enrollmentId, string accountId, string recipientId, CancellationToken ct, Guid? ownerId = null)
     {
         var id = Guid.NewGuid();
         var version = Guid.NewGuid();
@@ -105,7 +105,7 @@ public sealed class LinkedInConversationRepository(AppDbContext db) : ILinkedInC
                ?? throw new InvalidOperationException("Conversation reservation could not be read.");
     }
 
-    public async Task<bool> TryClaimInvitationAsync(Guid id, Enrollment enrollment, DateTimeOffset now, int intervalSeconds, int dailyLimit, CancellationToken ct)
+    public async Task<bool> TryClaimInvitationAsync(Guid id, Enrollment enrollment, DateTimeOffset now, int intervalSeconds, int dailyLimit, CancellationToken ct, Guid? ownerId = null)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var campaignClaimed = await db.Campaigns.Where(x => x.Id == enrollment.CampaignId &&
@@ -117,13 +117,14 @@ public sealed class LinkedInConversationRepository(AppDbContext db) : ILinkedInC
             return false;
 
         var dayStart = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
-        var attempts = await db.LinkedInConversations.CountAsync(
+        var attempts = await Query(ownerId).CountAsync(
             x => x.ConnectionRequestedAt >= dayStart &&
                  db.Enrollments.Any(e => e.Id == x.EnrollmentId && e.CampaignId == enrollment.CampaignId),
             ct);
 
         if (attempts >= dailyLimit)
             return false;
+
         var enrollmentClaimed = await db.Enrollments.Where(x => x.Id == enrollment.Id && x.Version == enrollment.Version &&
                                                                 x.Status == CandidateStatus.Screened && !x.HasSentInitialMessage && x.ApprovalStatus != OutreachApprovalStatus.Excluded &&
                                                                 (x.Campaign.AutoApproveCandidates || (x.ApprovalStatus == OutreachApprovalStatus.Approved && x.OutreachStartedAt != null)))
@@ -136,10 +137,10 @@ public sealed class LinkedInConversationRepository(AppDbContext db) : ILinkedInC
         if (enrollmentClaimed == 0)
             return false;
 
-        if (await db.LinkedInConversations.AnyAsync(x => x.Id == id && x.SynchronizationLeaseUntil > now, ct))
+        if (await Query(ownerId).AnyAsync(x => x.Id == id && x.SynchronizationLeaseUntil > now, ct))
             return false;
 
-        var claimed = await db.LinkedInConversations.Where(x => x.Id == id && x.ConnectionRequestDelivery == null)
+        var claimed = await Query(ownerId).Where(x => x.Id == id && x.ConnectionRequestDelivery == null)
             .ExecuteUpdateAsync(
                 s => s.SetProperty(x => x.ConnectionRequestDelivery, DeliveryStatus.Sending)
                     .SetProperty(x => x.ConnectionRequestedAt, now).SetProperty(x => x.Version, Guid.NewGuid()),
@@ -154,9 +155,9 @@ public sealed class LinkedInConversationRepository(AppDbContext db) : ILinkedInC
         return true;
     }
 
-    public async Task CompleteInvitationAsync(Guid id, string? invitationId, DeliveryStatus delivery, CancellationToken ct)
+    public async Task CompleteInvitationAsync(Guid id, string? invitationId, DeliveryStatus delivery, CancellationToken ct, Guid? ownerId = null)
     {
-        await db.LinkedInConversations.Where(x => x.Id == id && x.ConnectionRequestDelivery == DeliveryStatus.Sending)
+        await Query(ownerId).Where(x => x.Id == id && x.ConnectionRequestDelivery == DeliveryStatus.Sending)
             .ExecuteUpdateAsync(
                 s => s.SetProperty(x => x.InvitationId, invitationId)
                     .SetProperty(x => x.ConnectionRequestDelivery, delivery).SetProperty(x => x.Version, Guid.NewGuid()),
@@ -164,5 +165,10 @@ public sealed class LinkedInConversationRepository(AppDbContext db) : ILinkedInC
         var tracked = db.LinkedInConversations.Local.FirstOrDefault(x => x.Id == id);
         if (tracked is not null)
             await db.Entry(tracked).ReloadAsync(ct);
+    }
+
+    private IQueryable<LinkedInConversation> Query(Guid? ownerId)
+    {
+        return db.LinkedInConversations.Where(x => ownerId == null || db.Enrollments.Any(e => e.Id == x.EnrollmentId && e.Campaign.OwnerId == ownerId));
     }
 }

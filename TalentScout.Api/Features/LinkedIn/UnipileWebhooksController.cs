@@ -1,13 +1,16 @@
 using System.Text.Json;
 using Ardalis.Result;
 using Ardalis.Result.AspNetCore;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TalentScout.Api.Features.LinkedIn.Handlers;
 using TalentScout.Api.Features.LinkedIn.Requests;
 using TalentScout.Api.Features.LinkedIn.Responses;
+using TalentScout.Api.Infrastructure.Security;
 
 namespace TalentScout.Api.Features.LinkedIn;
 
+[Authorize(Policy = AuthorizationPolicies.UnipileWebhook)]
 [ApiController]
 [TranslateResultToActionResult]
 [Route("api/webhooks/unipile")]

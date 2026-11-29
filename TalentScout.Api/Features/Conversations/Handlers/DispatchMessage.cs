@@ -1,4 +1,5 @@
 using FluentValidation;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Connections;
 using TalentScout.Api.Features.Pipeline;
 using TalentScout.Api.Integrations.LinkedIn.Abstractions;
@@ -9,11 +10,12 @@ using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Conversations.Handlers;
 
-public sealed class MessageDispatcher(LinkedInAccountContext accounts, IEnrollmentRepository enrollments, IMessageRepository messages, IAuditRepository audit, IUnitOfWork unitOfWork, ILinkedInGateway linkedIn, IOptions<PipelineOptions> options, ILogger<MessageDispatcher> logger, IValidator<SentMessage> validator, ILinkedInConversationRepository conversations, ILinkedInContacts contacts, IOptions<LinkedInOptions> linkedInOptions, ILinkedInAccountHealth health)
+public sealed class MessageDispatcher(ICurrentUser currentUser, LinkedInAccountContext accounts, IEnrollmentRepository enrollments, IMessageRepository messages, IAuditRepository audit, IUnitOfWork unitOfWork, ILinkedInGateway linkedIn, IOptions<PipelineOptions> options, IValidator<SentMessage> validator, ILinkedInConversationRepository conversations, ILinkedInContacts contacts, IOptions<UnipileLinkedInOptions> linkedInOptions, ILinkedInAccountHealth health)
 {
     public async Task DispatchAsync(Enrollment enrollment, Message message, CancellationToken ct)
     {
         await accounts.SelectCampaignAsync(enrollment.Campaign, ct);
+
         if (!linkedInOptions.Value.IsConfigured)
             throw new ApiException(503, "LinkedIn provider is not configured.");
 
@@ -26,7 +28,7 @@ public sealed class MessageDispatcher(LinkedInAccountContext accounts, IEnrollme
         if (!string.IsNullOrWhiteSpace(await accounts.GetIdAsync(ct)))
         {
             var accountId = await accounts.GetIdAsync(ct);
-            conversation = await conversations.ReserveAsync(enrollment.Id, accountId, enrollment.Candidate.ExternalId, ct);
+            conversation = await conversations.ReserveAsync(enrollment.Id, accountId, enrollment.Candidate.ExternalId, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
 
             if (conversation.EnrollmentId != enrollment.Id || conversation.AccountId != accountId)
                 throw new ApiException(409, "This LinkedIn conversation is already assigned to another campaign.");
@@ -51,10 +53,11 @@ public sealed class MessageDispatcher(LinkedInAccountContext accounts, IEnrollme
                 now,
                 options.Value.MinimumSendIntervalSeconds,
                 options.Value.MaximumDailyMessagesPerCampaign,
-                ct))
+                ct,
+                currentUser.IsAuthenticated ? currentUser.Id : null))
             return;
 
-        await messages.ReloadAsync(message, ct);
+        await messages.ReloadAsync(message, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
         try
         {
             var sent = await linkedIn.SendAsync(new OutgoingMessage(enrollment.Candidate.ExternalId, message.Content, message.Id.ToString(), conversation?.ChatId), ct);
@@ -71,7 +74,7 @@ public sealed class MessageDispatcher(LinkedInAccountContext accounts, IEnrollme
             message.ExternalId = sent.ExternalId.Trim();
             message.Delivery = DeliveryStatus.Sent;
             message.SentAt = DateTimeOffset.UtcNow;
-            await enrollments.ReloadAsync(enrollment, ct);
+            await enrollments.ReloadAsync(enrollment, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
             if (message.Kind == MessageKind.Initial)
             {
                 enrollment.HasSentInitialMessage = true;
@@ -90,9 +93,8 @@ public sealed class MessageDispatcher(LinkedInAccountContext accounts, IEnrollme
         }
         catch (Exception exception)
         {
-            logger.LogWarning("Delivery outcome is unknown for message {MessageId}; exception type {ExceptionType}. No automatic retry.", message.Id, exception.GetType().Name);
             unitOfWork.Clear();
-            await messages.MarkDeliveryUnknownAsync(message.Id, CancellationToken.None);
+            await messages.MarkDeliveryUnknownAsync(message.Id, CancellationToken.None, currentUser.IsAuthenticated ? currentUser.Id : null);
             audit.Add(enrollment.CampaignId, enrollment.Id, "DeliveryOutcomeUnknown", message.Id.ToString());
             await unitOfWork.SaveChangesAsync(CancellationToken.None);
 
@@ -100,7 +102,8 @@ public sealed class MessageDispatcher(LinkedInAccountContext accounts, IEnrollme
                 503,
                 (exception is ApiException ? exception.Message + " " : "") +
                 "Delivery outcome is unknown. Reconcile with the provider before taking further action.",
-                (exception as ApiException)?.RetryAt);
+                (exception as ApiException)?.RetryAt,
+                exception);
         }
     }
 }

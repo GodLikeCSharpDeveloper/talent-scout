@@ -1,6 +1,5 @@
 using TalentScout.Api.Features.Realtime;
 using TalentScout.Api.Infrastructure;
-using TalentScout.Api.Infrastructure.Security;
 using TalentScout.Data;
 
 namespace TalentScout.Api;
@@ -15,12 +14,12 @@ public class Program
         var app = builder.Build();
         await app.Services.MigrateDataAsync();
 
-        app.UseExceptionHandler();
+        app.UseExceptionHandler(new ExceptionHandlerOptions { SuppressDiagnosticsCallback = _ => true });
         app.UseRouting();
         app.UseRateLimiter();
         app.UseAuthentication();
-        app.UseMiddleware<AuthenticationMiddleware>();
-        app.MapHealthChecks("/health");
+        app.UseAuthorization();
+        app.MapHealthChecks("/health").AllowAnonymous();
         app.MapOpenApi();
         app.MapControllers();
         app.MapHub<WorkspaceHub>("/hubs/workspace");

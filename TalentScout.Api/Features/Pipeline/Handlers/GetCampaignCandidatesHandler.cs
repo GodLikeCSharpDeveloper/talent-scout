@@ -1,13 +1,14 @@
 using Ardalis.Result;
 using Ardalis.Result.FluentValidation;
 using FluentValidation;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Pipeline.Requests;
 using TalentScout.Api.Features.Pipeline.Responses;
 using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Pipeline.Handlers;
 
-public sealed class GetCampaignCandidatesHandler(ICampaignRepository campaigns, IEnrollmentRepository enrollments, IValidator<GetCampaignCandidatesRequest> validator)
+public sealed class GetCampaignCandidatesHandler(ICurrentUser currentUser, ICampaignRepository campaigns, IEnrollmentRepository enrollments, IValidator<GetCampaignCandidatesRequest> validator)
 {
     public async Task<Result<List<CampaignCandidateResponse>>> HandleAsync(Guid id, GetCampaignCandidatesRequest request, CancellationToken ct)
     {
@@ -19,10 +20,10 @@ public sealed class GetCampaignCandidatesHandler(ICampaignRepository campaigns, 
         var skip = (request.Page - 1) * request.PageSize;
         var take = request.PageSize;
 
-        if (!await campaigns.ExistsAsync(id, ct))
+        if (!await campaigns.ExistsAsync(id, ct, currentUser.Id))
             return Result<List<CampaignCandidateResponse>>.NotFound("Campaign was not found.");
 
-        var records = await enrollments.GetCampaignPageAsync(request.ToQuery(id), skip, take, ct);
+        var records = await enrollments.GetCampaignPageAsync(request.ToQuery(id), skip, take, ct, currentUser.Id);
 
         return Result<List<CampaignCandidateResponse>>.Success(
             records.Select(x => new CampaignCandidateResponse(

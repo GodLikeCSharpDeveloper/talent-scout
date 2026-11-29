@@ -1,8 +1,8 @@
 namespace TalentScout.Data.Entities;
+
 public sealed class SignInAttempt
 {
     public string StateHash { get; set; } = "";
-    public string NonceHash { get; set; } = "";
     public string ProofChallenge { get; set; } = "";
     public string ReturnUrl { get; set; } = "";
     public DateTimeOffset ExpiresAt { get; set; }

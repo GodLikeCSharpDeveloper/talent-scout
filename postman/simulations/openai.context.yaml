@@ -6,8 +6,8 @@ assumptions:
     status: unknown
     claim: The configured model produces a useful LinkedIn connection note within 200 characters.
     reason: The SDK request is checked over the local Kestrel HTTP fixture; real generation quality and account limits were not exercised.
-    verification: OpenAiTests verifies the strict JSON response, campaign instructions and note prompt; ConnectionOutreachTests verifies length rejection, saved notes, deduplication, spacing, timeout handling and continuation after acceptance/reply.
-    source: TalentScout.Api.Tests/OpenAiTests.cs; TalentScout.Api.Tests/ConnectionOutreachTests.cs; https://developer.unipile.com/docs/provider-limits-and-restrictions
+    verification: OpenAiRecruitmentAiTests verifies the strict JSON response, campaign instructions and note prompt; ConnectionOutreachTests verifies length rejection, saved notes, deduplication, spacing, timeout handling and continuation after acceptance/reply.
+    source: TalentScout.Api.Tests/Integrations/Ai/Providers/OpenAi/OpenAiRecruitmentAiTests.cs; TalentScout.Api.Tests/ConnectionOutreachTests.cs; https://developer.unipile.com/docs/provider-limits-and-restrictions
     updated_at: "2026-11-26"
   - id: sdk-structured-contract
     status: unknown
@@ -21,5 +21,5 @@ assumptions:
     claim: The SDK adapter accepts complete structured responses and rejects malformed, refused, truncated and failed responses.
     reason: Awaiting the independent Postman simulation run.
     verification: Kestrel HTTP tests pass; the Postman simulation run is pending.
-    source: TalentScout.Api.Tests/OpenAiTests.cs; postman/mocks/openai/default.js
+    source: TalentScout.Api.Tests/Integrations/Ai/Providers/OpenAi/OpenAiRecruitmentAiTests.cs; postman/mocks/openai/default.js
     updated_at: "2026-11-25"

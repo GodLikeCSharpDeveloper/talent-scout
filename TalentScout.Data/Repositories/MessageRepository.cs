@@ -6,25 +6,25 @@ namespace TalentScout.Data.Repositories;
 
 public sealed class MessageRepository(AppDbContext db) : IMessageRepository
 {
-    public async Task<HashSet<string>> GetExistingExternalIdsAsync(IReadOnlyCollection<string> externalIds, CancellationToken ct)
+    public async Task<HashSet<string>> GetExistingExternalIdsAsync(IReadOnlyCollection<string> externalIds, CancellationToken ct, Guid? ownerId = null)
     {
         if (externalIds.Count == 0)
             return [];
 
-        var existing = await db.Messages.Where(x => x.ExternalId != null && externalIds.Contains(x.ExternalId))
+        var existing = await Query(ownerId).Where(x => x.ExternalId != null && externalIds.Contains(x.ExternalId))
             .Select(x => x.ExternalId!).ToListAsync(ct);
 
         return existing.ToHashSet(StringComparer.Ordinal);
     }
 
-    public Task<List<Message>> GetForSynchronizationAsync(Guid enrollmentId, CancellationToken ct)
+    public Task<List<Message>> GetForSynchronizationAsync(Guid enrollmentId, CancellationToken ct, Guid? ownerId = null)
     {
-        return db.Messages.Where(x => x.EnrollmentId == enrollmentId).ToListAsync(ct);
+        return Query(ownerId).Where(x => x.EnrollmentId == enrollmentId).ToListAsync(ct);
     }
 
-    public async Task<bool> ResetForRetryAsync(Guid messageId, CancellationToken ct)
+    public async Task<bool> ResetForRetryAsync(Guid messageId, CancellationToken ct, Guid? ownerId = null)
     {
-        var reset = await db.Messages.Where(x => x.Id == messageId && (x.Delivery == DeliveryStatus.Unknown || x.Delivery == DeliveryStatus.Sending))
+        var reset = await Query(ownerId).Where(x => x.Id == messageId && (x.Delivery == DeliveryStatus.Unknown || x.Delivery == DeliveryStatus.Sending))
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Delivery, DeliveryStatus.Pending).SetProperty(x => x.Version, Guid.NewGuid()), ct);
         var tracked = db.Messages.Local.FirstOrDefault(x => x.Id == messageId);
         if (tracked is not null)
@@ -33,36 +33,36 @@ public sealed class MessageRepository(AppDbContext db) : IMessageRepository
         return reset == 1;
     }
 
-    public async Task<Message?> FindAsync(Guid id, CancellationToken ct)
+    public async Task<Message?> FindAsync(Guid id, CancellationToken ct, Guid? ownerId = null)
     {
-        return await db.Messages.FindAsync([id], ct);
+        return await Query(ownerId).SingleOrDefaultAsync(x => x.Id == id, ct);
     }
 
-    public Task<Message?> FindByExternalIdAsync(string externalId, CancellationToken ct)
+    public Task<Message?> FindByExternalIdAsync(string externalId, CancellationToken ct, Guid? ownerId = null)
     {
-        return db.Messages.SingleOrDefaultAsync(x => x.ExternalId == externalId, ct);
+        return Query(ownerId).SingleOrDefaultAsync(x => x.ExternalId == externalId, ct);
     }
 
-    public Task<Message?> FindOutgoingAsync(Guid enrollmentId, MessageKind kind, CancellationToken ct)
+    public Task<Message?> FindOutgoingAsync(Guid enrollmentId, MessageKind kind, CancellationToken ct, Guid? ownerId = null)
     {
-        return db.Messages.SingleOrDefaultAsync(x => x.EnrollmentId == enrollmentId && x.Kind == kind, ct);
+        return Query(ownerId).SingleOrDefaultAsync(x => x.EnrollmentId == enrollmentId && x.Kind == kind, ct);
     }
 
-    public Task<Message?> GetNextUnanalyzedReplyAsync(Guid enrollmentId, CancellationToken ct)
+    public Task<Message?> GetNextUnanalyzedReplyAsync(Guid enrollmentId, CancellationToken ct, Guid? ownerId = null)
     {
-        return db.Messages.Where(x => x.EnrollmentId == enrollmentId && x.Kind == MessageKind.Reply && !x.Analyzed && !x.IsDeleted)
+        return Query(ownerId).Where(x => x.EnrollmentId == enrollmentId && x.Kind == MessageKind.Reply && !x.Analyzed && !x.IsDeleted)
             .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).FirstOrDefaultAsync(ct);
     }
 
-    public Task<List<Message>> GetHistoryAsync(Guid enrollmentId, DateTimeOffset through, CancellationToken ct)
+    public Task<List<Message>> GetHistoryAsync(Guid enrollmentId, DateTimeOffset through, CancellationToken ct, Guid? ownerId = null)
     {
-        return db.Messages.AsNoTracking().Where(x => x.EnrollmentId == enrollmentId && x.CreatedAt <= through && !x.IsDeleted)
+        return Query(ownerId).AsNoTracking().Where(x => x.EnrollmentId == enrollmentId && x.CreatedAt <= through && !x.IsDeleted)
             .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).ToListAsync(ct);
     }
 
-    public Task<List<Message>> GetPageAsync(Guid enrollmentId, int skip, int take, CancellationToken ct)
+    public Task<List<Message>> GetPageAsync(Guid enrollmentId, int skip, int take, CancellationToken ct, Guid? ownerId = null)
     {
-        return db.Messages.AsNoTracking().Where(x => x.EnrollmentId == enrollmentId).OrderByDescending(x => x.CreatedAt)
+        return Query(ownerId).AsNoTracking().Where(x => x.EnrollmentId == enrollmentId).OrderByDescending(x => x.CreatedAt)
             .ThenBy(x => x.Id).Skip(skip).Take(take).ToListAsync(ct);
     }
 
@@ -71,18 +71,18 @@ public sealed class MessageRepository(AppDbContext db) : IMessageRepository
         db.Messages.Add(message);
     }
 
-    public Task ReloadAsync(Message message, CancellationToken ct)
+    public Task ReloadAsync(Message message, CancellationToken ct, Guid? ownerId = null)
     {
         return db.Entry(message).ReloadAsync(ct);
     }
 
-    public async Task MarkDeliveryUnknownAsync(Guid messageId, CancellationToken ct)
+    public async Task MarkDeliveryUnknownAsync(Guid messageId, CancellationToken ct, Guid? ownerId = null)
     {
-        await db.Messages.Where(x => x.Id == messageId && x.Delivery == DeliveryStatus.Sending)
+        await Query(ownerId).Where(x => x.Id == messageId && x.Delivery == DeliveryStatus.Sending)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Delivery, DeliveryStatus.Unknown).SetProperty(x => x.Version, Guid.NewGuid()), ct);
     }
 
-    public async Task<bool> TryClaimDeliveryAsync(Enrollment enrollment, Message message, DateTimeOffset now, int intervalSeconds, int dailyLimit, CancellationToken ct)
+    public async Task<bool> TryClaimDeliveryAsync(Enrollment enrollment, Message message, DateTimeOffset now, int intervalSeconds, int dailyLimit, CancellationToken ct, Guid? ownerId = null)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var acquired = await db.Campaigns.Where(x => x.Id == enrollment.CampaignId &&
@@ -98,13 +98,14 @@ public sealed class MessageRepository(AppDbContext db) : IMessageRepository
             return false;
 
         var dayStart = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
-        var attempts = await db.Messages.CountAsync(
+        var attempts = await Query(ownerId).CountAsync(
             x => x.AttemptedAt >= dayStart &&
                  db.Enrollments.Any(e => e.Id == x.EnrollmentId && e.CampaignId == enrollment.CampaignId),
             ct);
 
         if (attempts >= dailyLimit)
             return false;
+
         await db.Entry(enrollment.Campaign).ReloadAsync(ct);
         await db.Entry(enrollment).ReloadAsync(ct);
 
@@ -139,10 +140,11 @@ public sealed class MessageRepository(AppDbContext db) : IMessageRepository
 
         if (!canSend)
             return false;
-        if (await db.Messages.AnyAsync(x => x.EnrollmentId == enrollment.Id && x.Kind == MessageKind.Reply && !x.Analyzed, ct))
+        if (await Query(ownerId).AnyAsync(x => x.EnrollmentId == enrollment.Id && x.Kind == MessageKind.Reply && !x.Analyzed, ct))
             return false;
         if (await db.Interviews.AnyAsync(x => x.EnrollmentId == enrollment.Id, ct))
             return false;
+
         var version = enrollment.Version;
         var enrollmentClaimed = await db.Enrollments.Where(x => x.Id == enrollment.Id && x.Version == version)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Version, Guid.NewGuid()), ct);
@@ -152,7 +154,7 @@ public sealed class MessageRepository(AppDbContext db) : IMessageRepository
 
         await db.Entry(enrollment).ReloadAsync(ct);
 
-        var claimed = await db.Messages.Where(x => x.Id == message.Id && x.Delivery == DeliveryStatus.Pending)
+        var claimed = await Query(ownerId).Where(x => x.Id == message.Id && x.Delivery == DeliveryStatus.Pending)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Delivery, DeliveryStatus.Sending).SetProperty(x => x.AttemptedAt, now).SetProperty(x => x.Version, Guid.NewGuid()), ct);
 
         if (claimed == 0)
@@ -195,5 +197,10 @@ public sealed class MessageRepository(AppDbContext db) : IMessageRepository
         await transaction.CommitAsync(ct);
 
         return true;
+    }
+
+    private IQueryable<Message> Query(Guid? ownerId)
+    {
+        return db.Messages.Where(x => ownerId == null || db.Enrollments.Any(e => e.Id == x.EnrollmentId && e.Campaign.OwnerId == ownerId));
     }
 }

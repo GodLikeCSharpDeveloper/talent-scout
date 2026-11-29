@@ -1,4 +1,5 @@
 using FluentValidation;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Integrations.Ai.Abstractions;
 using TalentScout.Api.Integrations.Ai.Models;
 using TalentScout.Api.Integrations.LinkedIn.Models;
@@ -8,6 +9,7 @@ using TalentScout.Data.Repositories;
 namespace TalentScout.Api.Features.Conversations.Handlers;
 
 public sealed class IntroductionMessageFactory(
+    ICurrentUser currentUser,
     IMessageRepository messages,
     IAuditRepository audit,
     IUnitOfWork unitOfWork,
@@ -16,7 +18,7 @@ public sealed class IntroductionMessageFactory(
 {
     public async Task<Message> GetOrCreateAsync(Enrollment enrollment, CancellationToken ct)
     {
-        var existing = await messages.FindOutgoingAsync(enrollment.Id, MessageKind.Initial, ct);
+        var existing = await messages.FindOutgoingAsync(enrollment.Id, MessageKind.Initial, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
 
         if (existing is not null)
             return existing;

@@ -1,15 +1,16 @@
 using Ardalis.Result;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Conversations.Responses;
 using TalentScout.Data.Entities;
 using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Conversations.Handlers;
 
-public sealed class AnalyzeReplyHandler(IEnrollmentRepository enrollments, IMessageRepository messages, ReplyAnalyzer analyzer)
+public sealed class AnalyzeReplyHandler(ICurrentUser currentUser, IEnrollmentRepository enrollments, IMessageRepository messages, ReplyAnalyzer analyzer)
 {
     public async Task<Result<AnalyzeReplyResponse>> HandleAsync(Guid id, CancellationToken ct)
     {
-        var enrollment = await enrollments.GetDetailsAsync(id, ct);
+        var enrollment = await enrollments.GetDetailsAsync(id, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
 
         if (enrollment is null)
             return Result<AnalyzeReplyResponse>.NotFound("Enrollment was not found.");
@@ -18,7 +19,7 @@ public sealed class AnalyzeReplyHandler(IEnrollmentRepository enrollments, IMess
         if (!enrollment.HasSentInitialMessage)
             return Result<AnalyzeReplyResponse>.Conflict("The introduction must be sent before analyzing a reply.");
 
-        var reply = await messages.GetNextUnanalyzedReplyAsync(id, ct);
+        var reply = await messages.GetNextUnanalyzedReplyAsync(id, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
 
         if (reply is null)
             return Result<AnalyzeReplyResponse>.NotFound("No unanalyzed reply exists.");

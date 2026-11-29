@@ -1,13 +1,14 @@
 using Ardalis.Result;
 using Ardalis.Result.FluentValidation;
 using FluentValidation;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Conversations.Requests;
 using TalentScout.Data.Entities;
 using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Conversations.Handlers;
 
-public sealed class ReconcileDeliveryHandler(IEnrollmentRepository enrollments, IMessageRepository messages, IAuditRepository audit, IUnitOfWork unitOfWork, IValidator<ReconcileDeliveryRequest> validator)
+public sealed class ReconcileDeliveryHandler(ICurrentUser currentUser, IEnrollmentRepository enrollments, IMessageRepository messages, IAuditRepository audit, IUnitOfWork unitOfWork, IValidator<ReconcileDeliveryRequest> validator)
 {
     public async Task<Result<Message>> HandleAsync(Guid id, ReconcileDeliveryRequest request, CancellationToken ct)
     {
@@ -17,7 +18,7 @@ public sealed class ReconcileDeliveryHandler(IEnrollmentRepository enrollments, 
             return Result<Message>.Invalid(validation.AsErrors());
 
         var reason = request.Reason.Trim();
-        var message = await messages.FindAsync(id, ct);
+        var message = await messages.FindAsync(id, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
 
         if (message is null)
             return Result<Message>.NotFound("Message was not found.");
@@ -27,7 +28,7 @@ public sealed class ReconcileDeliveryHandler(IEnrollmentRepository enrollments, 
         if (message.AttemptedAt > DateTimeOffset.UtcNow.AddMinutes(-5))
             return Result<Message>.Conflict("Wait at least five minutes after the attempt and verify its outcome with the provider.");
 
-        var enrollment = await enrollments.FindAsync(message.EnrollmentId, ct);
+        var enrollment = await enrollments.FindAsync(message.EnrollmentId, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
 
         if (enrollment is null)
             return Result<Message>.NotFound("Enrollment was not found.");

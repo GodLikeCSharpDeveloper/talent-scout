@@ -5,7 +5,7 @@ using TalentScout.Api.Integrations.LinkedIn.Providers.Unipile.Api;
 
 namespace TalentScout.Api.Integrations.LinkedIn.Providers.Unipile.Adapters;
 
-public sealed class UnipileContactsAdapter(ILinkedInAccount accounts, IUnipileProfilesApi profiles, IOptions<LinkedInOptions> options) : ILinkedInContacts
+public sealed class UnipileContactsAdapter(ILinkedInAccount accounts, IUnipileProfilesApi profiles, IOptions<UnipileLinkedInOptions> options) : ILinkedInContacts
 {
     public async Task<LinkedInContactStatus> GetStatusAsync(string recipientId, CancellationToken ct)
     {

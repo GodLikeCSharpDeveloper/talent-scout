@@ -8,12 +8,12 @@ public sealed class IdentityRepository(AppDbContext db) : IIdentityRepository
 {
     public Task<ApplicationSession?> FindSessionAsync(string hash, CancellationToken ct)
     {
-        return db.Sessions.AsNoTracking().SingleOrDefaultAsync(x => x.TokenHash == hash && x.RevokedAt == null && x.ExpiresAt > DateTimeOffset.UtcNow, ct);
+        return db.Sessions.AsNoTracking().SingleOrDefaultAsync(x => x.TokenHash == hash, ct);
     }
 
-    public Task<bool> IsSessionActiveAsync(Guid id, Guid userId, CancellationToken ct)
+    public Task<ApplicationSession?> FindSessionAsync(Guid id, Guid userId, CancellationToken ct)
     {
-        return db.Sessions.AnyAsync(x => x.Id == id && x.UserId == userId && x.RevokedAt == null && x.ExpiresAt > DateTimeOffset.UtcNow, ct);
+        return db.Sessions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.UserId == userId, ct);
     }
 
     public Task<List<Guid>> GetActiveSessionIdsAsync(Guid userId, CancellationToken ct = default)
@@ -23,7 +23,7 @@ public sealed class IdentityRepository(AppDbContext db) : IIdentityRepository
 
     public Task<bool> HasLinkedInConnectionAsync(Guid userId, CancellationToken ct)
     {
-        return db.IntegrationConnections.IgnoreQueryFilters().AnyAsync(x => x.OwnerId == userId && x.Provider == IntegrationProvider.LinkedIn && x.Status != IntegrationStatus.Disconnected, ct);
+        return db.IntegrationConnections.AnyAsync(x => x.OwnerId == userId && x.Provider == IntegrationProvider.LinkedIn && x.Status != IntegrationStatus.Disconnected, ct);
     }
 
     public void AddSession(ApplicationSession session)
@@ -64,6 +64,11 @@ public sealed class IdentityRepository(AppDbContext db) : IIdentityRepository
     public void AddSignInAttempt(SignInAttempt attempt)
     {
         db.SignInAttempts.Add(attempt);
+    }
+
+    public Task DeleteSignInAttemptAsync(string stateHash, CancellationToken ct)
+    {
+        return db.SignInAttempts.Where(x => x.StateHash == stateHash).ExecuteDeleteAsync(ct);
     }
 
     public Task DeleteExpiredSignInAttemptsAsync(DateTimeOffset before, CancellationToken ct)

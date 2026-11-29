@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using TalentScout.Data.Entities;
-using TalentScout.Data.Persistence;
 
 namespace TalentScout.Data.Persistence;
 
@@ -24,7 +23,7 @@ public sealed class WorkspaceChangeInterceptor(IWorkspaceChangePublisher events)
         var enrollments = new HashSet<Guid>();
         foreach (var entry in entries)
         {
-            if (entry.Entity is IWorkspaceOwned owned)
+            if (entry.Entity is IOwnedEntity owned)
                 owners.Add(owned.OwnerId);
             switch (entry.Entity)
             {
@@ -56,8 +55,11 @@ public sealed class WorkspaceChangeInterceptor(IWorkspaceChangePublisher events)
         }
 
         if (enrollments.Count > 0)
-            foreach (var id in await db.Enrollments.IgnoreQueryFilters().Where(x => enrollments.Contains(x.Id)).Select(x => x.CampaignId).ToListAsync(ct))
+        {
+            foreach (var id in await db.Enrollments.Where(x => enrollments.Contains(x.Id)).Select(x => x.CampaignId).ToListAsync(ct))
                 campaigns.Add(id);
+        }
+
         foreach (var c in db.Campaigns.Local.Where(x => campaigns.Contains(x.Id)))
         {
             owners.Add(c.OwnerId);
@@ -65,8 +67,10 @@ public sealed class WorkspaceChangeInterceptor(IWorkspaceChangePublisher events)
         }
 
         if (campaigns.Count > 0)
-            foreach (var id in await db.Campaigns.IgnoreQueryFilters().Where(x => campaigns.Contains(x.Id)).Select(x => x.OwnerId).ToListAsync(ct))
+        {
+            foreach (var id in await db.Campaigns.Where(x => campaigns.Contains(x.Id)).Select(x => x.OwnerId).ToListAsync(ct))
                 owners.Add(id);
+        }
 
         return result;
     }

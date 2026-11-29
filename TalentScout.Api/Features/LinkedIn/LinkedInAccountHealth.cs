@@ -2,7 +2,6 @@ using TalentScout.Api.Features.Connections;
 using TalentScout.Api.Features.Realtime;
 using TalentScout.Api.Integrations.LinkedIn.Abstractions;
 using TalentScout.Data.Entities;
-using TalentScout.Data.Persistence;
 using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.LinkedIn;

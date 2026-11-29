@@ -1,26 +1,19 @@
 using Ardalis.Result;
-using TalentScout.Api.Integrations.LinkedIn.Abstractions;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Integrations.LinkedIn.Models;
+using TalentScout.Data.Entities;
+using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.LinkedIn.Handlers;
 
-public sealed class GetLinkedInAccountsHandler(ILinkedInAdministration administration)
+public sealed class GetLinkedInAccountsHandler(ICurrentUser currentUser, IIntegrationConnectionRepository connections)
 {
     public async Task<Result<IReadOnlyList<LinkedInAccount>>> HandleAsync(CancellationToken ct)
     {
-        var result = new List<LinkedInAccount>();
-        var visited = new HashSet<string>();
-        string? cursor = null;
-        do
-        {
-            var page = await administration.GetAccountsAsync(cursor, ct);
-            result.AddRange(page.Items);
-            cursor = page.NextCursor;
+        var rows = await connections.ListAsync(ct, currentUser.Id);
+        IReadOnlyList<LinkedInAccount> accounts = rows.Where(row => row.Connection.Provider == IntegrationProvider.LinkedIn)
+            .Select(row => new LinkedInAccount(row.Connection.ExternalId, row.Connection.Name, "LINKEDIN")).ToList();
 
-            if (!string.IsNullOrEmpty(cursor) && !visited.Add(cursor))
-                throw new ApiException(502, "LinkedIn repeated an account-list cursor.");
-        } while (!string.IsNullOrEmpty(cursor));
-
-        return Result<IReadOnlyList<LinkedInAccount>>.Success(result);
+        return Result<IReadOnlyList<LinkedInAccount>>.Success(accounts);
     }
 }

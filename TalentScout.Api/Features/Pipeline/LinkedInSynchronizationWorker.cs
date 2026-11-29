@@ -7,7 +7,7 @@ namespace TalentScout.Api.Features.Pipeline;
 public sealed class LinkedInSynchronizationWorker(
     IServiceScopeFactory scopes,
     IOptions<PipelineOptions> options,
-    IOptions<LinkedInOptions> linkedIn,
+    IOptions<UnipileLinkedInOptions> linkedIn,
     ILogger<LinkedInSynchronizationWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
@@ -42,14 +42,14 @@ public sealed class LinkedInSynchronizationWorker(
                         }
                         catch (Exception exception)
                         {
-                            var reason = exception is ApiException ? exception.Message : exception.GetType().Name;
+                            var reason = FailureLogging.Describe(exception);
+                            logger.LogFailure(exception, "LinkedIn synchronization", id, ct);
                             var next = DateTimeOffset.UtcNow.AddMinutes(options.Value.SynchronizationIntervalMinutes);
                             if (exception is ApiException { RetryAt: not null } provider && provider.RetryAt > next)
                                 next = provider.RetryAt.Value;
                             using var recovery = scopes.CreateScope();
                             await recovery.ServiceProvider.GetRequiredService<ILinkedInConversationRepository>()
                                 .DeferSynchronizationAsync(id, next, reason, ct);
-                            logger.LogWarning("LinkedIn synchronization failed for {EnrollmentId}; next attempt after {NextAttempt}: {Reason}", id, next, reason);
                         }
                     }
                 }
@@ -60,7 +60,7 @@ public sealed class LinkedInSynchronizationWorker(
             }
             catch (Exception exception)
             {
-                logger.LogError("LinkedIn synchronization batch failed: {ExceptionType}", exception.GetType().Name);
+                logger.LogFailure(exception, "LinkedIn synchronization batch", ct: ct);
             }
         } while (await timer.WaitForNextTickAsync(ct));
     }

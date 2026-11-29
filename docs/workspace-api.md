@@ -85,7 +85,7 @@ Candidate rows expose a computed `linkedInStatus`: NotStarted, Sending, Pending,
 
 ## Local single-profile flow test
 
-In Development, set `LINKEDIN_TEST_PROFILE_IDENTIFIER` in the local `.env` to a public LinkedIn identifier (the part after `/in/`, without URL query parameters). The Compose development override maps it to `LinkedIn:TestProfileIdentifier`. Restart the API from Visual Studio/Compose for the setting to take effect. Each new search then returns only that profile, resolving its actual provider ID through Unipile instead of calling people search. Search keywords and location do not filter this fixed result. AI assessment, approval rules, connection requests and messages continue using real integrations. Existing campaign enrollments remain deduplicated; use a new campaign for a fresh flow. Clear the value and restart to restore ordinary search. The setting is rejected outside Development.
+In Development, set `UNIPILE_LINKEDIN_TEST_PROFILE_IDENTIFIER` in the local `.env` to a public LinkedIn identifier (the part after `/in/`, without URL query parameters). The Compose development override maps it to `UnipileLinkedIn:TestProfileIdentifier`. Restart the API from Visual Studio/Compose for the setting to take effect. Each new search then returns only that profile, resolving its actual provider ID through Unipile instead of calling people search. Search keywords and location do not filter this fixed result. AI assessment, approval rules, connection requests and messages continue using real integrations. Existing campaign enrollments remain deduplicated; use a new campaign for a fresh flow. Clear the value and restart to restore ordinary search. The setting is rejected outside Development.
 
 ## Unipile webhook media-type compatibility
 

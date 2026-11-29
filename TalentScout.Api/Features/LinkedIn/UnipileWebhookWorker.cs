@@ -4,7 +4,7 @@ using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.LinkedIn;
 
-public sealed class UnipileWebhookWorker(IServiceScopeFactory scopes, IOptions<LinkedInOptions> options, ILogger<UnipileWebhookWorker> logger) : BackgroundService
+public sealed class UnipileWebhookWorker(IServiceScopeFactory scopes, IOptions<UnipileLinkedInOptions> options, ILogger<UnipileWebhookWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -30,7 +30,7 @@ public sealed class UnipileWebhookWorker(IServiceScopeFactory scopes, IOptions<L
             }
             catch (Exception exception)
             {
-                logger.LogWarning("Unipile inbox iteration failed: {ExceptionType}", exception.GetType().Name);
+                logger.LogFailure(exception, "Unipile inbox iteration", ct: stoppingToken);
             }
 
             if (!await timer.WaitForNextTickAsync(stoppingToken))

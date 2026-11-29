@@ -1,5 +1,6 @@
 using Ardalis.Result;
 using Ardalis.Result.AspNetCore;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TalentScout.Api.Features.Candidates.Handlers;
 using TalentScout.Api.Features.Candidates.Requests;
@@ -9,6 +10,7 @@ using TalentScout.Data.Entities;
 
 namespace TalentScout.Api.Features.Candidates;
 
+[Authorize]
 [ApiController]
 [TranslateResultToActionResult]
 [Route("api/candidates")]

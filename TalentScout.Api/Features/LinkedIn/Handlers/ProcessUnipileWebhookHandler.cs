@@ -1,3 +1,4 @@
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Connections;
 using TalentScout.Api.Features.Conversations.Handlers;
 using TalentScout.Api.Features.Conversations.Requests;
@@ -8,6 +9,7 @@ using TalentScout.Data.Repositories;
 namespace TalentScout.Api.Features.LinkedIn.Handlers;
 
 public sealed class ProcessUnipileWebhookHandler(
+    ICurrentUser currentUser,
     LinkedInAccountContext accounts,
     ILinkedInWebhookRepository inbox,
     ILinkedInConversationRepository conversations,
@@ -16,7 +18,8 @@ public sealed class ProcessUnipileWebhookHandler(
     IAuditRepository audit,
     IUnitOfWork unitOfWork,
     ReceiveReplyHandler receive,
-    ILinkedInConversations linkedInConversations)
+    ILinkedInConversations linkedInConversations,
+    ILogger<ProcessUnipileWebhookHandler> logger)
 {
     public async Task HandleAsync(Guid id, CancellationToken ct)
     {
@@ -30,7 +33,7 @@ public sealed class ProcessUnipileWebhookHandler(
             await accounts.SelectExternalAsync(item.AccountId, ct);
             if (item.EventType == "new_relation")
             {
-                var relation = await conversations.FindByRecipientAsync(item.AccountId, item.SenderId, ct);
+                var relation = await conversations.FindByRecipientAsync(item.AccountId, item.SenderId, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
                 if (relation is null)
                 {
                     await inbox.DeferAsync(id, "ConversationNotMapped", ct);
@@ -40,7 +43,7 @@ public sealed class ProcessUnipileWebhookHandler(
 
                 relation.ConnectionConfirmedAt = item.OccurredAt;
                 relation.ConnectionState = LinkedInConnectionState.Connected;
-                var owner = await enrollments.FindAsync(relation.EnrollmentId, ct);
+                var owner = await enrollments.FindAsync(relation.EnrollmentId, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
                 if (owner is not null)
                 {
                     owner.NextContactAt = null;
@@ -55,8 +58,8 @@ public sealed class ProcessUnipileWebhookHandler(
                 return;
             }
 
-            var conversation = await conversations.FindByChatAsync(item.AccountId, item.ChatId, ct)
-                               ?? await conversations.FindByRecipientAsync(item.AccountId, item.SenderId, ct);
+            var conversation = await conversations.FindByChatAsync(item.AccountId, item.ChatId, ct, currentUser.IsAuthenticated ? currentUser.Id : null)
+                               ?? await conversations.FindByRecipientAsync(item.AccountId, item.SenderId, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
             if (conversation is null || conversation.RecipientId != item.SenderId)
             {
                 await inbox.DeferAsync(id, "ConversationNotMapped", ct);
@@ -87,11 +90,11 @@ public sealed class ProcessUnipileWebhookHandler(
                 conversation.ProviderChatId = chat.ProviderChatId;
             }
 
-            var enrollment = await enrollments.FindAsync(conversation.EnrollmentId, ct);
+            var enrollment = await enrollments.FindAsync(conversation.EnrollmentId, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
             if (enrollment is not null && !enrollment.HasSentInitialMessage &&
                 conversation.ConnectionRequestDelivery == DeliveryStatus.Sent && !string.IsNullOrWhiteSpace(conversation.ConnectionNote))
             {
-                var initial = await messages.FindOutgoingAsync(enrollment.Id, MessageKind.Initial, ct);
+                var initial = await messages.FindOutgoingAsync(enrollment.Id, MessageKind.Initial, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
                 if (initial is null || initial.Delivery == DeliveryStatus.Pending)
                 {
                     if (initial is null)
@@ -123,7 +126,7 @@ public sealed class ProcessUnipileWebhookHandler(
             conversation.ProviderChatId = item.ProviderChatId ?? conversation.ProviderChatId;
             if (item.HasAttachments)
             {
-                if (await messages.FindByExternalIdAsync(item.ExternalMessageId, ct) is null)
+                if (await messages.FindByExternalIdAsync(item.ExternalMessageId, ct, currentUser.IsAuthenticated ? currentUser.Id : null) is null)
                 {
                     messages.Add(
                         new Message
@@ -161,8 +164,9 @@ public sealed class ProcessUnipileWebhookHandler(
         }
         catch (Exception exception)
         {
+            logger.LogFailure(exception, "Unipile webhook processing", id, ct);
             unitOfWork.Clear();
-            await inbox.DeferAsync(id, exception.GetType().Name, ct);
+            await inbox.DeferAsync(id, FailureLogging.Describe(exception), ct);
         }
     }
 }

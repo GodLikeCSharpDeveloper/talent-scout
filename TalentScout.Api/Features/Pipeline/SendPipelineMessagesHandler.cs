@@ -1,3 +1,4 @@
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Conversations.Handlers;
 using TalentScout.Data.Entities;
 using TalentScout.Data.Repositories;
@@ -6,6 +7,7 @@ using IResult = Ardalis.Result.IResult;
 namespace TalentScout.Api.Features.Pipeline;
 
 public sealed class SendPipelineMessagesHandler(
+    ICurrentUser currentUser,
     IEnrollmentRepository enrollments,
     IMessageRepository messages,
     StartFirstContact firstContact,
@@ -13,12 +15,12 @@ public sealed class SendPipelineMessagesHandler(
 {
     public async Task<IResult?> HandleAsync(Guid id, CancellationToken ct)
     {
-        var enrollment = await enrollments.GetDetailsAsync(id, ct);
+        var enrollment = await enrollments.GetDetailsAsync(id, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
 
         if (enrollment is null || enrollment.Campaign.Status is CampaignStatus.Paused or CampaignStatus.Stopped ||
             enrollment.ApprovalStatus == OutreachApprovalStatus.Excluded)
             return null;
-        if (await messages.GetNextUnanalyzedReplyAsync(id, ct) is not null)
+        if (await messages.GetNextUnanalyzedReplyAsync(id, ct, currentUser.IsAuthenticated ? currentUser.Id : null) is not null)
             return null;
 
         if (enrollment.Status == CandidateStatus.Screened &&

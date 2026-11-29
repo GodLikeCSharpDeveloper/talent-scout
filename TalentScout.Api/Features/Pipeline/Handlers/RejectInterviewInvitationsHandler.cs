@@ -1,6 +1,7 @@
 using Ardalis.Result;
 using Ardalis.Result.FluentValidation;
 using FluentValidation;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Pipeline.Requests;
 using TalentScout.Api.Features.Pipeline.Responses;
 using TalentScout.Data.Entities;
@@ -9,6 +10,7 @@ using TalentScout.Data.Repositories;
 namespace TalentScout.Api.Features.Pipeline.Handlers;
 
 public sealed class RejectInterviewInvitationsHandler(
+    ICurrentUser currentUser,
     ICampaignRepository campaigns,
     IEnrollmentRepository enrollments,
     IMessageRepository messages,
@@ -23,14 +25,14 @@ public sealed class RejectInterviewInvitationsHandler(
         if (!validation.IsValid)
             return Result<InterviewInvitationDecisionResponse>.Invalid(validation.AsErrors());
 
-        var campaign = await campaigns.FindAsync(id, ct);
+        var campaign = await campaigns.FindAsync(id, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
 
         if (campaign is null)
             return Result<InterviewInvitationDecisionResponse>.NotFound("Campaign was not found.");
         if (campaign.Status == CampaignStatus.Stopped)
             return Result<InterviewInvitationDecisionResponse>.Conflict("Campaign is stopped.");
 
-        var selected = await enrollments.GetSelectedAsync(id, request.EnrollmentIds, ct);
+        var selected = await enrollments.GetSelectedAsync(id, request.EnrollmentIds, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
 
         if (selected.Count != request.EnrollmentIds.Count)
             return Result<InterviewInvitationDecisionResponse>.NotFound("Some selected candidates do not belong to this campaign.");
@@ -40,7 +42,7 @@ public sealed class RejectInterviewInvitationsHandler(
 
         foreach (var enrollment in selected)
         {
-            var outgoing = await messages.FindOutgoingAsync(enrollment.Id, MessageKind.Invitation, ct);
+            var outgoing = await messages.FindOutgoingAsync(enrollment.Id, MessageKind.Invitation, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
 
             if (outgoing?.Delivery == DeliveryStatus.Sending)
                 return Result<InterviewInvitationDecisionResponse>.Conflict("An invitation is already being sent. No decisions were saved.");

@@ -122,7 +122,7 @@ OpenAPI генерируется из приложения по `/openapi/v1.jso
 
 Для Calendly реализован нативный `POST /api/webhooks/calendly`. При отправке ссылки адаптер добавляет персональный `utm_content` — случайный токен участника кампании. Событие `invitee.created` проверяется по HMAC-подписи исходного тела и времени доставки, преобразуется в нашу модель и передаётся существующему обработчику бронирования. Повторная доставка одного external ID не создаёт вторую встречу. UI показывает `Interview link sent`, затем `Interview booked` с датой в часовом поясе браузера; изменение приходит через SignalR. Отмены и переносы встреч пока не обрабатываются.
 
-Подключения LinkedIn и Calendly добавляются в **Settings → Connected accounts**, а в кампании выбираются нужные аккаунты. Персональные ID и OAuth-токены хранятся в БД; токены зашифрованы ASP.NET Data Protection. В `.env` остаются реквизиты приложения: `LINKEDIN_BASE_URL`, `LINKEDIN_API_KEY`, `LINKEDIN_WEBHOOK_SECRET`, `PUBLIC_API_URL`, `CALENDLY_CLIENT_ID`, `CALENDLY_CLIENT_SECRET` и `SCHEDULING_WEBHOOK_SIGNING_KEY` из OAuth-приложения Calendly. Инструкция: [docs/connections.md](docs/connections.md).
+Подключения LinkedIn и Calendly добавляются в **Settings → Connected accounts**, а в кампании выбираются нужные аккаунты. Персональные ID и OAuth-токены хранятся в БД; токены зашифрованы ASP.NET Data Protection. В `.env` остаются реквизиты приложения: `UNIPILE_LINKEDIN_BASE_URL`, `UNIPILE_LINKEDIN_API_KEY`, `UNIPILE_LINKEDIN_WEBHOOK_SECRET`, `API_PUBLIC_URL`, `CALENDLY_AUTH_CLIENT_ID`, `CALENDLY_AUTH_CLIENT_SECRET` и `CALENDLY_WEBHOOK_SIGNING_KEY` из OAuth-приложения Calendly. Инструкция: [docs/connections.md](docs/connections.md).
 
 `/api/interviews/bookings` остаётся отдельным нормализованным API с `X-Api-Key`.
 Ограничения Unipile сохраняются для подключённого аккаунта и отображаются общим предупреждением. `cannot_resend_yet` приостанавливает новые connection requests; существующая переписка этим ограничением не блокируется. `429` приостанавливает запросы, `401` и события недоступности аккаунта — операции аккаунта. Время следующей проверки берётся из `Retry-After`; если его нет, используется один час для `cannot_resend_yet`, пять минут для `429`/`401`. Это время проверки, а не гарантия снятия ограничения провайдером. Account-status webhook очищает проблему подключения после `OK`/`SYNC_SUCCESS`, но не сбрасывает лимит приглашений. Отправки с неизвестным результатом автоматически не повторяются.
@@ -180,7 +180,7 @@ OpenAPI генерируется из приложения по `/openapi/v1.jso
 dotnet user-secrets set "Security:ApiKey" "<случайный-ключ-минимум-32-символа>" --project TalentScout.Api
 dotnet user-secrets set "Database:Password" "<пароль-локальной-БД>" --project TalentScout.Api
 dotnet user-secrets set "Ai:ApiKey" "<ключ-OpenAI>" --project TalentScout.Api
-# При необходимости: Database:Host, Database:Port, Ai:Model, LinkedIn:* и Pipeline:*.
+# При необходимости: Database:Host, Database:Port, Ai:Model, UnipileLinkedIn:* и Pipeline:*.
 dotnet run --project TalentScout.Api --launch-profile http
 ```
 
@@ -287,7 +287,7 @@ postman simulation run postman/simulations/openai.sim.yaml --port 15963 --no-his
 
 # Терминал 2:
 $env:TALENTSCOUT_OPENAI_SIMULATION_URL = 'http://127.0.0.1:15963/openai'
-dotnet test TalentScout.Api.Tests/TalentScout.Api.Tests.csproj --filter FullyQualifiedName~OpenAiTests
+dotnet test TalentScout.Api.Tests/TalentScout.Api.Tests.csproj --filter FullyQualifiedName~OpenAiRecruitmentAiTests
 Remove-Item Env:TALENTSCOUT_OPENAI_SIMULATION_URL
 ```
 

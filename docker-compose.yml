@@ -27,20 +27,20 @@ services:
       Database__Password: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       Security__ApiKey: ${API_KEY:?Set API_KEY to a random value of at least 32 characters}
       Security__AllowLegacyApiKey: ${ALLOW_LEGACY_API_KEY:-false}
-      Authentication__LinkedInClientId: ${LINKEDIN_CLIENT_ID:-}
-      Authentication__LinkedInClientSecret: ${LINKEDIN_CLIENT_SECRET:-}
-      LinkedIn__Provider: Unipile
-      LinkedIn__BaseUrl: ${LINKEDIN_BASE_URL:-}
-      LinkedIn__ApiKey: ${LINKEDIN_API_KEY:-}
-      LinkedIn__WebhookSecret: ${LINKEDIN_WEBHOOK_SECRET:-}
-      LinkedIn__UseInMail: ${LINKEDIN_USE_INMAIL:-false}
+      LinkedInAuth__ClientId: ${LINKEDIN_AUTH_CLIENT_ID:-}
+      LinkedInAuth__ClientSecret: ${LINKEDIN_AUTH_CLIENT_SECRET:-}
+      UnipileLinkedIn__Provider: Unipile
+      UnipileLinkedIn__BaseUrl: ${UNIPILE_LINKEDIN_BASE_URL:-}
+      UnipileLinkedIn__ApiKey: ${UNIPILE_LINKEDIN_API_KEY:-}
+      UnipileLinkedIn__WebhookSecret: ${UNIPILE_LINKEDIN_WEBHOOK_SECRET:-}
+      UnipileLinkedIn__UseInMail: ${UNIPILE_LINKEDIN_USE_INMAIL:-false}
       Ai__ApiKey: ${AI_API_KEY:-}
       Ai__Model: ${AI_MODEL:-gpt-4.1-mini}
       Ai__MinimumInterestConfidence: ${AI_MINIMUM_INTEREST_CONFIDENCE:-0.8}
-      Scheduling__WebhookSigningKey: ${SCHEDULING_WEBHOOK_SIGNING_KEY:-}
-      Connections__PublicBaseUrl: ${PUBLIC_API_URL:-}
-      Connections__CalendlyClientId: ${CALENDLY_CLIENT_ID:-}
-      Connections__CalendlyClientSecret: ${CALENDLY_CLIENT_SECRET:-}
+      Calendly__WebhookSigningKey: ${CALENDLY_WEBHOOK_SIGNING_KEY:-}
+      PublicApi__BaseUrl: ${API_PUBLIC_URL:-}
+      Calendly__ClientId: ${CALENDLY_AUTH_CLIENT_ID:-}
+      Calendly__ClientSecret: ${CALENDLY_AUTH_CLIENT_SECRET:-}
       Pipeline__WorkerEnabled: ${PIPELINE_WORKER_ENABLED:-false}
       Pipeline__PollIntervalSeconds: ${PIPELINE_POLL_INTERVAL_SECONDS:-30}
       Pipeline__BatchSize: ${PIPELINE_BATCH_SIZE:-10}

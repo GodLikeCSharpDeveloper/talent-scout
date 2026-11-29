@@ -3,7 +3,7 @@ using TalentScout.Data.Persistence;
 
 namespace TalentScout.Data.Entities;
 
-public sealed class Candidate : IWorkspaceOwned
+public sealed class Candidate : IOwnedEntity
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string ExternalId { get; set; } = "";
@@ -15,5 +15,5 @@ public sealed class Candidate : IWorkspaceOwned
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     [JsonIgnore]
-    public Guid OwnerId { get; set; } = WorkspaceScope.LegacyOwner;
+    public Guid OwnerId { get; set; } = DatabaseDefaults.LegacyOwner;
 }

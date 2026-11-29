@@ -11,9 +11,14 @@ public sealed class AuditRepository(AppDbContext db) : IAuditRepository
         db.AuditEvents.Add(new AuditEvent { CampaignId = campaignId, EnrollmentId = enrollmentId, Action = action, Details = details });
     }
 
-    public Task<List<AuditEvent>> GetPageAsync(Guid campaignId, int skip, int take, CancellationToken ct)
+    public Task<List<AuditEvent>> GetPageAsync(Guid campaignId, int skip, int take, CancellationToken ct, Guid? ownerId = null)
     {
-        return db.AuditEvents.AsNoTracking().Where(x => x.CampaignId == campaignId).OrderByDescending(x => x.OccurredAt)
+        return Query(ownerId).AsNoTracking().Where(x => x.CampaignId == campaignId).OrderByDescending(x => x.OccurredAt)
             .ThenBy(x => x.Id).Skip(skip).Take(take).ToListAsync(ct);
+    }
+
+    private IQueryable<AuditEvent> Query(Guid? ownerId)
+    {
+        return db.AuditEvents.Where(x => ownerId == null || db.Campaigns.Any(c => c.Id == x.CampaignId && c.OwnerId == ownerId));
     }
 }

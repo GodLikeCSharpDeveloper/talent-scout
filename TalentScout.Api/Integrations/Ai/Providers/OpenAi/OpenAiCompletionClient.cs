@@ -45,23 +45,23 @@ public sealed class OpenAiCompletionClient(ChatClient client)
             return JsonSerializer.Deserialize<T>(text, JsonOptions)
                    ?? throw new ApiException(502, "OpenAI returned an empty result.");
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
-            throw new ApiException(502, "OpenAI returned an invalid structured result.");
+            throw new ApiException(502, "OpenAI returned an invalid structured result.", innerException: exception);
         }
         catch (ClientResultException exception)
         {
             var status = exception.Status is 408 or 429 or >= 500 ? 503 : 502;
 
-            throw new ApiException(status, "OpenAI request failed. Check the server configuration or try again later.");
+            throw new ApiException(status, "OpenAI request failed. Check the server configuration or try again later.", innerException: exception);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (!ct.IsCancellationRequested)
         {
-            throw new ApiException(503, "OpenAI request timed out.");
+            throw new ApiException(503, "OpenAI request timed out.", innerException: exception);
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
-            throw new ApiException(503, "OpenAI is temporarily unavailable.");
+            throw new ApiException(503, "OpenAI is temporarily unavailable.", innerException: exception);
         }
     }
 }

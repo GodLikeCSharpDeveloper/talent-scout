@@ -1,13 +1,14 @@
 using Ardalis.Result;
 using Ardalis.Result.FluentValidation;
 using FluentValidation;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Conversations.Requests;
 using TalentScout.Data.Entities;
 using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Conversations.Handlers;
 
-public sealed class ReceiveReplyHandler(IEnrollmentRepository enrollments, IMessageRepository messages, IAuditRepository audit, IUnitOfWork unitOfWork, IValidator<ReceiveReplyRequest> validator)
+public sealed class ReceiveReplyHandler(ICurrentUser currentUser, IEnrollmentRepository enrollments, IMessageRepository messages, IAuditRepository audit, IUnitOfWork unitOfWork, IValidator<ReceiveReplyRequest> validator)
 {
     public async Task<Result<Message>> HandleAsync(Guid id, ReceiveReplyRequest request, CancellationToken ct, DateTimeOffset? receivedAt = null)
     {
@@ -18,12 +19,12 @@ public sealed class ReceiveReplyHandler(IEnrollmentRepository enrollments, IMess
 
         var externalId = request.ExternalMessageId.Trim();
         var content = request.Content.Trim();
-        var enrollment = await enrollments.FindAsync(id, ct);
+        var enrollment = await enrollments.FindAsync(id, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
 
         if (enrollment is null)
             return Result<Message>.NotFound("Enrollment was not found.");
 
-        var duplicate = await messages.FindByExternalIdAsync(externalId, ct);
+        var duplicate = await messages.FindByExternalIdAsync(externalId, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
         if (duplicate is not null)
         {
             if (duplicate.EnrollmentId != id || duplicate.Kind != MessageKind.Reply || duplicate.Content != content)

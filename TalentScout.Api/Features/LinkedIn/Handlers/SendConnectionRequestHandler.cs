@@ -1,6 +1,7 @@
 using Ardalis.Result;
 using Ardalis.Result.FluentValidation;
 using FluentValidation;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Connections;
 using TalentScout.Api.Features.LinkedIn.Requests;
 using TalentScout.Api.Features.LinkedIn.Responses;
@@ -16,10 +17,11 @@ using TalentScout.Data.Repositories;
 namespace TalentScout.Api.Features.LinkedIn.Handlers;
 
 public sealed class SendConnectionRequestHandler(
+    ICurrentUser currentUser,
     LinkedInAccountContext accounts,
     IEnrollmentRepository enrollments,
     ILinkedInConversationRepository conversations,
-    IOptions<LinkedInOptions> options,
+    IOptions<UnipileLinkedInOptions> options,
     ILinkedInContacts contacts,
     GetLinkedInConversationHandler getConversation,
     IValidator<SendConnectionRequest> validator,
@@ -38,7 +40,7 @@ public sealed class SendConnectionRequestHandler(
         if (!options.Value.IsConfigured)
             return Result<LinkedInConversationResponse>.Unavailable("LinkedIn provider is not configured.");
 
-        var enrollment = await enrollments.GetDetailsAsync(id, ct);
+        var enrollment = await enrollments.GetDetailsAsync(id, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
 
         if (enrollment is null)
             return Result<LinkedInConversationResponse>.NotFound("Enrollment was not found.");
@@ -51,7 +53,7 @@ public sealed class SendConnectionRequestHandler(
             (!enrollment.Campaign.AutoApproveCandidates && enrollment.ApprovalStatus != OutreachApprovalStatus.Approved))
             return Result<LinkedInConversationResponse>.Conflict("Approve this screened candidate before sending a connection request.");
 
-        var conversation = await conversations.ReserveAsync(id, await accounts.GetIdAsync(ct), enrollment.Candidate.ExternalId, ct);
+        var conversation = await conversations.ReserveAsync(id, await accounts.GetIdAsync(ct), enrollment.Candidate.ExternalId, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
 
         if (conversation.EnrollmentId != id || conversation.AccountId != await accounts.GetIdAsync(ct))
             return Result<LinkedInConversationResponse>.Conflict("This candidate's LinkedIn conversation belongs to another campaign.");
@@ -91,20 +93,21 @@ public sealed class SendConnectionRequestHandler(
                 DateTimeOffset.UtcNow,
                 pipeline.Value.MinimumSendIntervalSeconds,
                 pipeline.Value.MaximumDailyMessagesPerCampaign,
-                ct))
+                ct,
+                currentUser.IsAuthenticated ? currentUser.Id : null))
             return await getConversation.HandleAsync(id, ct);
 
         try
         {
             var invitationId = await contacts.SendInvitationAsync(enrollment.Candidate.ExternalId, conversation.ConnectionNote, ct);
-            await conversations.CompleteInvitationAsync(conversation.Id, invitationId, DeliveryStatus.Sent, CancellationToken.None);
+            await conversations.CompleteInvitationAsync(conversation.Id, invitationId, DeliveryStatus.Sent, CancellationToken.None, currentUser.IsAuthenticated ? currentUser.Id : null);
             conversation.ConnectionState = LinkedInConnectionState.Pending;
             audit.Add(enrollment.CampaignId, id, "LinkedInConnectionRequestSent", conversation.ConnectionNote ?? "");
             await unitOfWork.SaveChangesAsync(CancellationToken.None);
         }
         catch (Exception exception)
         {
-            await conversations.CompleteInvitationAsync(conversation.Id, null, DeliveryStatus.Unknown, CancellationToken.None);
+            await conversations.CompleteInvitationAsync(conversation.Id, null, DeliveryStatus.Unknown, CancellationToken.None, currentUser.IsAuthenticated ? currentUser.Id : null);
             conversation.ConnectionState = LinkedInConnectionState.ActionRequired;
             var reason = exception is ApiException ? exception.Message : "Check LinkedIn before retrying.";
             audit.Add(enrollment.CampaignId, id, "LinkedInConnectionRequestUnknown", reason);
@@ -113,7 +116,8 @@ public sealed class SendConnectionRequestHandler(
             throw new ApiException(
                 exception is ApiException provider ? provider.Status : 503,
                 $"{reason} Connection request delivery is not confirmed; no automatic retry.",
-                (exception as ApiException)?.RetryAt);
+                (exception as ApiException)?.RetryAt,
+                exception);
         }
 
         return await getConversation.HandleAsync(id, ct);

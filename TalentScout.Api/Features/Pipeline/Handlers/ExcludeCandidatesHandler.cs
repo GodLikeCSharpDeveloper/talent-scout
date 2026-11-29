@@ -1,6 +1,7 @@
 using Ardalis.Result;
 using Ardalis.Result.FluentValidation;
 using FluentValidation;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Pipeline.Requests;
 using TalentScout.Api.Features.Pipeline.Responses;
 using TalentScout.Data.Entities;
@@ -9,6 +10,7 @@ using TalentScout.Data.Repositories;
 namespace TalentScout.Api.Features.Pipeline.Handlers;
 
 public sealed class ExcludeCandidatesHandler(
+    ICurrentUser currentUser,
     ICampaignRepository campaigns,
     IEnrollmentRepository enrollments,
     IAuditRepository audit,
@@ -21,10 +23,10 @@ public sealed class ExcludeCandidatesHandler(
 
         if (!validation.IsValid)
             return Result<ExcludeCandidatesResponse>.Invalid(validation.AsErrors());
-        if (!await campaigns.ExistsAsync(id, ct))
+        if (!await campaigns.ExistsAsync(id, ct, currentUser.Id))
             return Result<ExcludeCandidatesResponse>.NotFound("Campaign was not found.");
 
-        var selected = await enrollments.GetSelectedAsync(id, request.EnrollmentIds, ct);
+        var selected = await enrollments.GetSelectedAsync(id, request.EnrollmentIds, ct, currentUser.Id);
 
         if (selected.Count != request.EnrollmentIds.Count)
             return Result<ExcludeCandidatesResponse>.NotFound("Some selected candidates do not belong to this campaign.");

@@ -3,6 +3,7 @@ using TalentScout.Data.Repositories;
 using IResult = Ardalis.Result.IResult;
 
 namespace TalentScout.Api.Features.Pipeline;
+
 public sealed class PipelineExecutionService(
     IServiceScopeFactory scopes,
     IOptions<PipelineOptions> options,
@@ -26,7 +27,7 @@ public sealed class PipelineExecutionService(
             }
             catch (Exception exception)
             {
-                logger.LogError("{Worker} batch failed: {ExceptionType}", worker, exception.GetType().Name);
+                logger.LogFailure(exception, worker + " batch", ct: ct);
             }
 
             try
@@ -51,7 +52,12 @@ public sealed class PipelineExecutionService(
             using var scope = scopes.CreateScope();
             var result = await action(scope.ServiceProvider.GetRequiredService<THandler>(), id, ct);
             if (result is not null && result.Status is not (ResultStatus.Ok or ResultStatus.Created or ResultStatus.NoContent))
-                failure = result.Status.ToString();
+            {
+                failure = string.Join(" ", result.Errors);
+                if (string.IsNullOrWhiteSpace(failure))
+                    failure = result.Status.ToString();
+                logger.LogRejection(typeof(THandler).Name, failure, id);
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -59,7 +65,8 @@ public sealed class PipelineExecutionService(
         }
         catch (Exception exception)
         {
-            failure = exception is ApiException ? exception.Message : exception.GetType().Name;
+            failure = FailureLogging.Describe(exception);
+            logger.LogFailure(exception, typeof(THandler).Name, id, ct);
             if (exception is ApiException { RetryAt: not null } provider && provider.RetryAt > nextAttempt)
                 nextAttempt = provider.RetryAt.Value;
         }
@@ -74,7 +81,6 @@ public sealed class PipelineExecutionService(
 
     private async Task RecordFailureAsync(Guid id, string handler, string reason, CancellationToken ct)
     {
-        logger.LogWarning("{Handler} failed for {EnrollmentId}: {Reason}", handler, id, reason);
         using var scope = scopes.CreateScope();
         var services = scope.ServiceProvider;
         var enrollment = await services.GetRequiredService<IEnrollmentRepository>().FindAsync(id, ct);

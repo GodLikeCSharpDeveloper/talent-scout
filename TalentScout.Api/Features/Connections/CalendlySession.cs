@@ -1,14 +1,15 @@
 using Microsoft.AspNetCore.DataProtection;
-using TalentScout.Data.Repositories;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Integrations.Scheduling.Calendly;
 using TalentScout.Data.Entities;
-using TalentScout.Data.Persistence;
+using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Connections;
 
-public sealed class CalendlySession(IServiceScopeFactory scopes, IDataProtectionProvider protection, WorkspaceScope workspace) : ICalendlyAccessTokenProvider
+public sealed class CalendlySession(IServiceScopeFactory scopes, IDataProtectionProvider protection, ICurrentUser currentUser) : ICalendlyAccessTokenProvider
 {
     public Guid? ConnectionId { get; set; }
+    public Guid? OwnerId { get; set; }
     private IDataProtector Protector => protection.CreateProtector("TalentScout.IntegrationTokens.v1");
 
     public async Task<string> GetAccessTokenAsync(CancellationToken ct)
@@ -17,13 +18,13 @@ public sealed class CalendlySession(IServiceScopeFactory scopes, IDataProtection
 
         if (connection.TokenExpiresAt > DateTimeOffset.UtcNow.AddMinutes(2))
             return Protector.Unprotect(connection.ProtectedAccessToken!);
+
         using var scope = scopes.CreateScope();
-        scope.ServiceProvider.GetRequiredService<WorkspaceScope>().CopyFrom(workspace);
         var connections = scope.ServiceProvider.GetRequiredService<IIntegrationConnectionRepository>();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         await using var transaction = await unitOfWork.BeginTransactionAsync(ct);
         await connections.LockAsync(connection.Id, ct);
-        connection = await connections.FindAsync(connection.Id, ct) ?? throw new ApiException(409, "Reconnect the Calendly account in settings.");
+        connection = await connections.FindAsync(connection.Id, ct, connection.OwnerId) ?? throw new ApiException(409, "Reconnect the Calendly account in settings.");
 
         if (connection.Status != IntegrationStatus.Connected)
             throw new ApiException(409, "Reconnect the Calendly account in settings.");
@@ -61,14 +62,19 @@ public sealed class CalendlySession(IServiceScopeFactory scopes, IDataProtection
     public async Task<IntegrationConnection> GetConnectionAsync(CancellationToken ct)
     {
         using var scope = scopes.CreateScope();
-        scope.ServiceProvider.GetRequiredService<WorkspaceScope>().CopyFrom(workspace);
         var connections = scope.ServiceProvider.GetRequiredService<IIntegrationConnectionRepository>();
-        var connected = await connections.GetConnectedAsync(IntegrationProvider.Calendly, ConnectionId, ct);
+        var ownerId = OwnerId ?? (currentUser.IsAuthenticated ? currentUser.Id : null);
+
+        if (ownerId is null && ConnectionId is null)
+            throw new ApiException(409, "Choose a connected Calendly account for this campaign.");
+
+        var connected = await connections.GetConnectedAsync(IntegrationProvider.Calendly, ConnectionId, ct, ownerId);
 
         if (connected.Count != 1)
             throw new ApiException(409, "Choose a connected Calendly account for this campaign.");
 
         ConnectionId = connected[0].Id;
+        OwnerId = connected[0].OwnerId;
 
         return connected[0];
     }

@@ -1,9 +1,11 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TalentScout.Api.Integrations.Scheduling.Calendly;
 
 namespace TalentScout.Api.Features.Interviews;
 
+[AllowAnonymous]
 [ApiController]
 [Route("api/webhooks/calendly")]
 public sealed class CalendlyWebhooksController(CalendlySignature signature, CalendlyWebhookReceiver receiver) : ControllerBase
@@ -33,6 +35,7 @@ public sealed class CalendlyWebhooksController(CalendlySignature signature, Cale
 
         if (webhook is null)
             return BadRequest("Empty Calendly payload.");
+
         return Ok(await receiver.ReceiveAsync(webhook, ct));
     }
 }

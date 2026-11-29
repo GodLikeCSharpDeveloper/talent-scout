@@ -1,4 +1,5 @@
 namespace TalentScout.Data.Entities;
+
 public enum LinkedInConnectionState
 {
     Unknown,

@@ -1,7 +1,6 @@
-using TalentScout.Data.Repositories;
 using TalentScout.Api.Infrastructure.Security;
 using TalentScout.Data.Entities;
-using TalentScout.Data.Persistence;
+using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Authentication;
 
@@ -12,20 +11,28 @@ public sealed class SessionService(IIdentityRepository identities, IUnitOfWork u
     private static readonly TimeSpan Lifetime = TimeSpan.FromDays(30);
     private static readonly TimeSpan ExpiredRetention = TimeSpan.FromDays(1);
 
-    public Task<ApplicationSession?> FindAsync(string token, CancellationToken ct)
+    public async Task<ApplicationSession?> FindAsync(string token, CancellationToken ct)
     {
         if (token.Length is < 32 or > 128)
-            return Task.FromResult<ApplicationSession?>(null);
+            return null;
 
         var hash = Secrets.Hash(token);
 
-        return identities.FindSessionAsync(hash, ct);
+        var session = await identities.FindSessionAsync(hash, ct);
+
+        return IsActive(session) ? session : null;
     }
 
-    public Task<bool> IsActiveAsync(Guid id, Guid userId, CancellationToken ct)
+    public async Task<bool> IsActiveAsync(Guid id, Guid userId, CancellationToken ct)
     {
-        return identities.IsSessionActiveAsync(id, userId, ct);
+        return IsActive(await identities.FindSessionAsync(id, userId, ct));
     }
+
+    private static bool IsActive(ApplicationSession? session)
+    {
+        return session is { RevokedAt: null } && session.ExpiresAt > DateTimeOffset.UtcNow;
+    }
+
     public Task<bool> HasLinkedInConnectionAsync(Guid userId, CancellationToken ct)
     {
         return identities.HasLinkedInConnectionAsync(userId, ct);

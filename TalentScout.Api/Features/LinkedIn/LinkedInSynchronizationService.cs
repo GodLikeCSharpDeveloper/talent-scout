@@ -1,3 +1,4 @@
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Integrations.LinkedIn.Abstractions;
 using TalentScout.Api.Integrations.LinkedIn.Models;
 using TalentScout.Data.Entities;
@@ -5,7 +6,7 @@ using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.LinkedIn;
 
-public sealed class LinkedInSynchronizationService(ILinkedInSynchronization linkedIn, IMessageRepository messages)
+public sealed class LinkedInSynchronizationService(ICurrentUser currentUser, ILinkedInSynchronization linkedIn, IMessageRepository messages)
 {
     public async Task SynchronizeAsync(Enrollment enrollment, LinkedInConversation conversation, CancellationToken ct)
     {
@@ -19,7 +20,7 @@ public sealed class LinkedInSynchronizationService(ILinkedInSynchronization link
 
     private async Task AddMissingMessagesAsync(Enrollment enrollment, IReadOnlyList<LinkedInSyncMessage> remote, CancellationToken ct)
     {
-        var existingIds = await messages.GetExistingExternalIdsAsync(remote.Select(x => x.ExternalId).ToArray(), ct);
+        var existingIds = await messages.GetExistingExternalIdsAsync(remote.Select(x => x.ExternalId).ToArray(), ct, currentUser.IsAuthenticated ? currentUser.Id : null);
         foreach (var message in remote)
         {
             if (!existingIds.Add(message.ExternalId))

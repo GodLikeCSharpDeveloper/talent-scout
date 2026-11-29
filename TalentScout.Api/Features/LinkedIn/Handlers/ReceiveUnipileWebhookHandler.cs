@@ -2,18 +2,19 @@ using System.Text.Json;
 using Ardalis.Result;
 using Ardalis.Result.FluentValidation;
 using FluentValidation;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Connections;
 using TalentScout.Api.Features.LinkedIn.Requests;
 using TalentScout.Api.Features.LinkedIn.Responses;
 using TalentScout.Api.Integrations.LinkedIn.Abstractions;
 using TalentScout.Api.Integrations.LinkedIn.Providers.Unipile;
 using TalentScout.Data.Entities;
-using TalentScout.Data.Persistence;
 using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.LinkedIn.Handlers;
 
 public sealed class ReceiveUnipileWebhookHandler(
+    ICurrentUser currentUser,
     ILinkedInWebhookRepository inbox,
     ILinkedInConversationRepository conversations,
     IValidator<UnipileWebhookRequest> validator,
@@ -32,9 +33,7 @@ public sealed class ReceiveUnipileWebhookHandler(
             var ready = account.Message is "OK" or "SYNC_SUCCESS";
             var unavailable = account.Message is "CREDENTIALS" or "ERROR" or "STOPPED" or "DELETED" or "CONNECTING";
             if (ready || unavailable)
-            {
                 await connections.UpdateLinkedInStatusAsync(account.AccountId, ready ? IntegrationStatus.Connected : IntegrationStatus.NeedsReconnect, ct);
-            }
 
             if (account.Message is "OK" or "SYNC_SUCCESS")
                 await health.ClearAsync(LinkedInRestrictionScope.Account, ct);
@@ -44,7 +43,7 @@ public sealed class ReceiveUnipileWebhookHandler(
             return Result<UnipileWebhookReceipt>.Success(new UnipileWebhookReceipt(true, "AccountStatusUpdated"));
         }
 
-        if (await connections.FindByExternalIdAsync(IntegrationProvider.LinkedIn, request.AccountId, ct) is null)
+        if (await connections.FindByExternalIdAsync(IntegrationProvider.LinkedIn, request.AccountId, ct, currentUser.IsAuthenticated ? currentUser.Id : null) is null)
             return Result<UnipileWebhookReceipt>.Forbidden();
 
         if (request.Event == "new_relation" && request.AccountType == "LINKEDIN")
@@ -53,7 +52,7 @@ public sealed class ReceiveUnipileWebhookHandler(
 
             if (!relationValidation.IsValid)
                 return Result<UnipileWebhookReceipt>.Invalid(relationValidation.AsErrors());
-            if (await conversations.FindByRecipientAsync(request.AccountId, request.UserProviderId!, ct) is null)
+            if (await conversations.FindByRecipientAsync(request.AccountId, request.UserProviderId!, ct, currentUser.IsAuthenticated ? currentUser.Id : null) is null)
                 return Result<UnipileWebhookReceipt>.Success(new UnipileWebhookReceipt(false, "UnrelatedConnection"));
 
             var storedRelation = await inbox.TryAddAsync(
@@ -93,6 +92,7 @@ public sealed class ReceiveUnipileWebhookHandler(
                 OccurredAt = request.Timestamp.ToUniversalTime()
             },
             ct);
+
         return Result<UnipileWebhookReceipt>.Success(new UnipileWebhookReceipt(stored, stored ? "Stored" : "Duplicate"));
     }
 

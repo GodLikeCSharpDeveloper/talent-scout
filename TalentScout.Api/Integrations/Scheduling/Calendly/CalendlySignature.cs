@@ -4,7 +4,7 @@ using System.Text;
 
 namespace TalentScout.Api.Integrations.Scheduling.Calendly;
 
-public sealed class CalendlySignature(IOptions<SchedulingOptions> options)
+public sealed class CalendlySignature(IOptions<CalendlyOptions> options)
 {
     public bool IsValid(byte[] body, string header)
     {

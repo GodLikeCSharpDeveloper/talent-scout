@@ -28,6 +28,7 @@ public sealed class UnipileChatMessage
 
     public List<JsonElement>? Attachments { get; init; }
 }
+
 public sealed class UnipileBooleanConverter : JsonConverter<bool?>
 {
     public override bool? Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)

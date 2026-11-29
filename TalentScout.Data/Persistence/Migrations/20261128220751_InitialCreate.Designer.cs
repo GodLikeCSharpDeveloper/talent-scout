@@ -814,11 +814,6 @@ namespace TalentScout.Data.Persistence.Migrations
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("NonceHash")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
                     b.Property<string>("ProofChallenge")
                         .IsRequired()
                         .HasMaxLength(43)

@@ -1,6 +1,7 @@
 using Ardalis.Result;
 using Ardalis.Result.FluentValidation;
 using FluentValidation;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Pipeline.Requests;
 using TalentScout.Api.Features.Pipeline.Responses;
 using TalentScout.Data.Entities;
@@ -8,7 +9,7 @@ using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Pipeline.Handlers;
 
-public sealed class ReviewCandidateHandler(IEnrollmentRepository enrollments, IAuditRepository audit, IUnitOfWork unitOfWork, IValidator<ReviewCandidateRequest> validator)
+public sealed class ReviewCandidateHandler(ICurrentUser currentUser, IEnrollmentRepository enrollments, IAuditRepository audit, IUnitOfWork unitOfWork, IValidator<ReviewCandidateRequest> validator)
 {
     public async Task<Result<ReviewCandidateResponse>> HandleAsync(Guid id, ReviewCandidateRequest request, CancellationToken ct)
     {
@@ -17,7 +18,7 @@ public sealed class ReviewCandidateHandler(IEnrollmentRepository enrollments, IA
         if (!validation.IsValid)
             return Result<ReviewCandidateResponse>.Invalid(validation.AsErrors());
 
-        var enrollment = await enrollments.FindAsync(id, ct);
+        var enrollment = await enrollments.FindAsync(id, ct, currentUser.Id);
 
         if (enrollment is null)
             return Result<ReviewCandidateResponse>.NotFound("Enrollment was not found.");

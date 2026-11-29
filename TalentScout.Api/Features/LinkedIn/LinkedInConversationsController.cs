@@ -1,5 +1,6 @@
 using Ardalis.Result;
 using Ardalis.Result.AspNetCore;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TalentScout.Api.Features.LinkedIn.Handlers;
 using TalentScout.Api.Features.LinkedIn.Requests;
@@ -8,6 +9,7 @@ using TalentScout.Api.Integrations.LinkedIn.Models;
 
 namespace TalentScout.Api.Features.LinkedIn;
 
+[Authorize]
 [ApiController]
 [TranslateResultToActionResult]
 [Route("api/enrollments/{id:guid}/linkedin")]

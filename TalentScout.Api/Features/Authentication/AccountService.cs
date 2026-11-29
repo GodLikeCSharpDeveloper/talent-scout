@@ -1,11 +1,11 @@
 using System.Security.Claims;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Data.Entities;
 using TalentScout.Data.Repositories;
-using TalentScout.Data.Persistence;
 
 namespace TalentScout.Api.Features.Authentication;
 
-public sealed class AccountService(IIdentityRepository identities, SessionService sessions, SessionConnections connections, WorkspaceScope workspace)
+public sealed class AccountService(IIdentityRepository identities, SessionService sessions, SessionConnections connections, ICurrentUser currentUser)
 {
     private const int MaxNameLength = 200;
 
@@ -28,20 +28,26 @@ public sealed class AccountService(IIdentityRepository identities, SessionServic
         return user;
     }
 
-    public Task<AccountResponse> GetCurrentAsync(CancellationToken ct) => GetAsync(workspace.UserId ?? throw new ApiException(401, "Sign in to TalentScout."), ct);
+    public Task<AccountResponse> GetCurrentAsync(CancellationToken ct)
+    {
+        return GetAsync(currentUser.Id, ct);
+    }
 
     public async Task<AccountResponse> GetAsync(Guid userId, CancellationToken ct)
     {
         var user = await identities.FindUserAsync(userId, ct)
-            ?? throw new ApiException(401, "Sign in to TalentScout.");
+                   ?? throw new ApiException(401, "Sign in to TalentScout.");
         var connected = await sessions.HasLinkedInConnectionAsync(user.Id, ct);
+
         return new AccountResponse(user.Id, user.Name, user.Email, connected, !connected);
     }
 
     public async Task SignOutAsync(CancellationToken ct)
     {
-        if (workspace is not { SessionId: { } sessionId, UserId: { } userId }) return;
-        await sessions.RevokeAsync(sessionId, userId, ct);
+        if (!currentUser.IsAuthenticated || currentUser.SessionId is not { } sessionId)
+            return;
+
+        await sessions.RevokeAsync(sessionId, currentUser.Id, ct);
         connections.Revoke(sessionId);
     }
 }

@@ -1,6 +1,7 @@
 using Ardalis.Result;
 using Ardalis.Result.FluentValidation;
 using FluentValidation;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Campaigns.Requests;
 using TalentScout.Api.Features.Connections;
 using TalentScout.Data.Entities;
@@ -8,7 +9,7 @@ using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Campaigns.Handlers;
 
-public sealed class UpdateCampaignHandler(CampaignConnections connections, ICampaignRepository campaigns, IAuditRepository audit, IUnitOfWork unitOfWork, IValidator<CreateCampaignRequest> validator)
+public sealed class UpdateCampaignHandler(ICurrentUser currentUser, CampaignConnections connections, ICampaignRepository campaigns, IAuditRepository audit, IUnitOfWork unitOfWork, IValidator<CreateCampaignRequest> validator)
 {
     public async Task<Result<Campaign>> HandleAsync(Guid id, CreateCampaignRequest request, CancellationToken ct)
     {
@@ -17,7 +18,7 @@ public sealed class UpdateCampaignHandler(CampaignConnections connections, ICamp
         if (!validation.IsValid)
             return Result<Campaign>.Invalid(validation.AsErrors());
 
-        var c = await campaigns.FindAsync(id, ct);
+        var c = await campaigns.FindAsync(id, ct, currentUser.Id);
 
         if (c is null)
             return Result<Campaign>.NotFound("Campaign was not found.");

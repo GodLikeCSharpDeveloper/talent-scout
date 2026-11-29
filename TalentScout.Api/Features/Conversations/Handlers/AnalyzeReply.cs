@@ -1,4 +1,5 @@
 using FluentValidation;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Integrations.Ai.Abstractions;
 using TalentScout.Api.Integrations.Ai.Models;
 using TalentScout.Api.Integrations.Ai.Options;
@@ -7,11 +8,11 @@ using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Conversations.Handlers;
 
-public sealed class ReplyAnalyzer(IMessageRepository messages, IAuditRepository audit, IUnitOfWork unitOfWork, IRecruitmentAi ai, IOptions<AiOptions> options, IValidator<ReplyAssessment> validator)
+public sealed class ReplyAnalyzer(ICurrentUser currentUser, IMessageRepository messages, IAuditRepository audit, IUnitOfWork unitOfWork, IRecruitmentAi ai, IOptions<AiOptions> options, IValidator<ReplyAssessment> validator)
 {
     public async Task AnalyzeAsync(Enrollment enrollment, Message reply, CancellationToken ct)
     {
-        var history = (await messages.GetHistoryAsync(enrollment.Id, reply.CreatedAt, ct))
+        var history = (await messages.GetHistoryAsync(enrollment.Id, reply.CreatedAt, ct, currentUser.IsAuthenticated ? currentUser.Id : null))
             .Select(x => new ConversationEntry(x.Kind == MessageKind.Reply ? "candidate" : "recruiter", x.Content)).ToList();
         var campaign = enrollment.Campaign;
         var result = await ai.ClassifyReplyAsync(new Vacancy(campaign.JobTitle, campaign.Description, campaign.Requirements, campaign.SystemPrompt), history, ct);

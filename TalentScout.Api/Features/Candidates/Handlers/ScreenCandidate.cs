@@ -1,4 +1,5 @@
 using FluentValidation;
+using TalentScout.Api.Application.Abstractions;
 using TalentScout.Api.Features.Realtime;
 using TalentScout.Api.Integrations.Ai.Abstractions;
 using TalentScout.Api.Integrations.Ai.Models;
@@ -8,7 +9,7 @@ using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Candidates.Handlers;
 
-public sealed class ProfileScreener(ICampaignRepository campaigns, IAuditRepository audit, IUnitOfWork unitOfWork, IRecruitmentAi ai, IValidator<ProfileAssessment> validator, WorkspaceEvents events)
+public sealed class ProfileScreener(ICurrentUser currentUser, ICampaignRepository campaigns, IAuditRepository audit, IUnitOfWork unitOfWork, IRecruitmentAi ai, IValidator<ProfileAssessment> validator, WorkspaceEvents events)
 {
     public async Task ScreenAsync(Enrollment enrollment, CancellationToken ct)
     {
@@ -25,7 +26,7 @@ public sealed class ProfileScreener(ICampaignRepository campaigns, IAuditReposit
             if (result is null || !(await validator.ValidateAsync(result, ct)).IsValid)
                 throw new ApiException(502, "AI returned an invalid profile score.");
 
-            await campaigns.ReloadAsync(campaign, ct);
+            await campaigns.ReloadAsync(campaign, ct, currentUser.IsAuthenticated ? currentUser.Id : null);
             enrollment.FitScore = result.Score;
             enrollment.Assessment = result.Reason.Trim();
             enrollment.Status = result.MeetsRequiredCriteria && result.Score >= campaign.MinimumFitScore

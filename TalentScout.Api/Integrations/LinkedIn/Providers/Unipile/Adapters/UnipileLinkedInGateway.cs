@@ -10,7 +10,7 @@ public sealed class UnipileLinkedInGateway(
     ILinkedInAccount accounts,
     IUnipileSearchApi search,
     IUnipileMessagingApi messaging,
-    IOptions<LinkedInOptions> options,
+    IOptions<UnipileLinkedInOptions> options,
     IUnipileProfilesApi profiles) : ILinkedInGateway
 {
     public async Task<ProfileSearchResult> SearchAsync(ProfileSearch request, CancellationToken ct)
