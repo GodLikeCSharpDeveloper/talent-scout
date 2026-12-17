@@ -54,7 +54,7 @@ https://your-public-api.example/api/connections/callback/calendly
 
 ## Потоки подключения
 
-* LinkedIn (Unipile): защищённый запрос к бэку создаёт временную Hosted Auth ссылку Unipile. Отдельная вкладка провайдера проводит вход. Notify callback `POST /api/connections/callback/unipile?ticket=...` получает `status`, `account_id`, `name`. Бэк проверяет одноразовый ticket, соответствие name и реальный аккаунт через серверный API Unipile, затем сохраняет связь. Регистрация Unipile пользователю не нужна.
+* LinkedIn (Unipile): защищённый запрос к бэку создаёт временную Hosted Auth ссылку Unipile. Отдельная вкладка провайдера проводит вход. Notify callback `POST /api/connections/callback/unipile?ticket=...&key=...` получает `status`, `account_id`, `name`. Бэк проверяет одноразовый ticket, секретный key (он передаётся только Unipile и не возвращается в UI, поэтому пользователь не может сам подставить чужой `account_id`), соответствие name и реальный аккаунт через серверный API Unipile, затем сохраняет связь. Регистрация Unipile пользователю не нужна.
 * Calendly: отдельная вкладка OAuth, одноразовый state и PKCE S256. `GET /api/connections/callback/calendly` обменивает код на токены на сервере, получает профиль и регистрирует `invitee.created`. Access и refresh токены зашифрованы в БД, не возвращаются UI. Single-use refresh сериализован PostgreSQL advisory lock; новые токены сохраняются вместе. При отказе или неоднозначном результате refresh старые токены очищаются, аккаунт требует переподключения.
 * Расширение запускает Chrome Identity Web Auth Flow. После сохранения на бэке callback перенаправляет на проверенный `https://<extension-id>.chromiumapp.org/connections-complete` с одноразовым state и результатом; окно входа закрывается, кабинет обновляется. Calendly redirect URI остаётся адресом API, токены расширению не передаются. Unipile success redirect ожидает сохранения notify webhook перед возвратом. В UI подключение также обновляется через SignalR или периодический refetch. Состояния: Connected, Disconnected, NeedsReconnect, WebhookError. Ошибка регистрации webhook не отображается как готовое подключение.
 
@@ -64,7 +64,7 @@ Unipile подписки messaging/users/account_status охватывают т�
 
 ## Хранение и совместимость
 
-`IntegrationConnections`: provider/external ID с уникальным индексом, имя, состояние и зашифрованные OAuth-токены. `IntegrationLogins`: хеш одноразового ticket, срок действия 15 минут, зашифрованный PKCE verifier и факт использования. Сырые ticket в БД не сохраняются. Просроченные записи очищаются при начале следующего подключения.
+`IntegrationConnections`: provider/external ID с уникальным индексом, имя, состояние и зашифрованные OAuth-токены. `IntegrationLogins`: хеш одноразового ticket, срок действия 15 минут, зашифрованный verifier (PKCE для Calendly, ключ callback для Unipile) и факт использования. Сырые ticket в БД не сохраняются. Просроченные записи очищаются при начале следующего подключения.
 
 `Campaign.LinkedInConnectionId` и `Campaign.CalendlyConnectionId` задают аккаунты кампании. При единственном подключении оно выбирается автоматически. Существующую переписку нельзя переключить на другого отправителя. Calendly нельзя сменить после подготовки персональной ссылки. Вебхук бронирования проверяет подпись, персональный токен и принадлежность встречи выбранному пользователю Calendly.
 
@@ -77,3 +77,24 @@ Compose сохраняет ключи ASP.NET Data Protection в `integration-ke
 Источники: [Unipile Hosted Auth](https://developer.unipile.com/docs/hosted-auth), [Calendly OAuth/PKCE](https://developer.calendly.com/docs/authentication/creating-an-oauth-app), [Calendly refresh rotation](https://developer.calendly.com/docs/authentication/refresh-token-rotation-guide).
 
 После обновления manifest нужно перезагрузить расширение: добавлено разрешение `identity`. Миграция `AddExtensionLoginReturn` сохраняет разрешённый return URL конкретной попытки входа и текст ошибки подключения. Ошибки Calendly показывают путь API, HTTP-код и сообщение провайдера; отказ webhook не выдаётся за успешный вход.
+
+## Администрирование
+
+Админка (`/api/admin`, раздел «Администрирование» в расширении) не связана с LinkedIn. Администратор один, он задаётся в окружении сервера:
+
+```
+ADMIN_LOGIN=admin
+ADMIN_PASSWORD_HASH=pbkdf2-sha256.600000.<соль>.<хэш>
+```
+
+Хэш создаёт сам сервер. Пароль вводится в консоль и нигде не сохраняется:
+
+```
+docker compose run --rm talentscout.api hash-password
+```
+
+Пароль должен быть не короче 12 символов. Хэш — PBKDF2-SHA256, 600 000 итераций, случайная соль; поля разделены точками, поэтому docker compose ничего в нём не подставляет. Вместо `ADMIN_PASSWORD_HASH` можно передать путь к файлу с хэшем в `ADMIN_PASSWORD_HASH_FILE` (например, Docker secret). Если `ADMIN_LOGIN` пуст, вход администратора выключен; если логин задан, а хэш неверного формата, сервер не запустится.
+
+Вход — `POST /api/admin/login` с `{ login, password }`: не больше 5 попыток в минуту с одного IP, сессия живёт 8 часов и открывает только админку, без рабочего пространства рекрутера. При смене `ADMIN_LOGIN` старые сессии администратора перестают работать. При смене только пароля уже выданные сессии действуют до истечения.
+
+Отключённый пользователь теряет все сессии, не может войти, а его кампании перестают обрабатываться фоновыми задачами, пока аккаунт снова не включат. Администратор может отключить чужое подключение LinkedIn или Calendly. Каждое действие попадает в журнал `AdminActions`.

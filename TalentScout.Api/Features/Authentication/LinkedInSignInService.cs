@@ -84,6 +84,9 @@ public sealed partial class LinkedInSignInService(
 
             await using var transaction = await unitOfWork.BeginTransactionAsync(ct);
             var user = await accounts.SignInAsync(identity.Value, ct);
+            if (user.DisabledAt is not null)
+                return ResultUrl(attempt, state, null, "This TalentScout account is disabled. Contact your administrator.");
+
             var completion = Secrets.NewToken();
             attempt.UserId = user.Id;
             attempt.CompletionCodeHash = Secrets.Hash(completion);

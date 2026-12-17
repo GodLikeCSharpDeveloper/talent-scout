@@ -88,6 +88,7 @@ public sealed class EnrollmentRepository(AppDbContext db) : IEnrollmentRepositor
     {
         var replies = db.Enrollments.AsNoTracking()
             .Where(x => x.ApprovalStatus != OutreachApprovalStatus.Excluded)
+            .Where(x => db.Users.Any(u => u.Id == x.Campaign.OwnerId && u.DisabledAt == null))
             .Where(x => x.Campaign.Status == CampaignStatus.Active && x.HasSentInitialMessage)
             .Where(x => db.Messages.Any(m => m.EnrollmentId == x.Id && m.Kind == MessageKind.Reply && !m.Analyzed));
 
@@ -258,6 +259,7 @@ public sealed class EnrollmentRepository(AppDbContext db) : IEnrollmentRepositor
 
         return db.Enrollments.AsNoTracking()
             .Where(x => x.ApprovalStatus != OutreachApprovalStatus.Excluded)
+            .Where(x => db.Users.Any(u => u.Id == x.Campaign.OwnerId && u.DisabledAt == null))
             .Where(x => x.NextContactAt == null || x.NextContactAt <= now);
     }
 

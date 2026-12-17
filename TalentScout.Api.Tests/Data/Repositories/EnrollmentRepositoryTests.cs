@@ -294,6 +294,21 @@ public sealed class EnrollmentRepositoryTests(DatabaseFixture database) : ApiTes
         Assert.Equal(descending ? ranks.OrderDescending() : ranks.Order(), ranks);
     }
 
+    [Fact]
+    public async Task Enrollments_of_a_disabled_owner_are_not_scheduled()
+    {
+        // Arrange
+        await using var app = CreateApi();
+        var (user, client) = await SignInConnectedAsync(app);
+        var (_, enrollment) = await SetupAsync(client);
+
+        // Act
+        await app.UpdateUserAsync(user.Id, x => x.DisabledAt = DateTimeOffset.UtcNow);
+
+        // Assert
+        Assert.False(await IsScheduledAsync(app, enrollment));
+    }
+
     private static async Task<Guid> SeedCandidatePageAsync(TestApi app, HttpClient client)
     {
         var (campaign, enrollment) = await SetupAsync(client, false);

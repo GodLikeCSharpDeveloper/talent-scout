@@ -8,12 +8,12 @@ public sealed class IdentityRepository(AppDbContext db) : IIdentityRepository
 {
     public Task<ApplicationSession?> FindSessionAsync(string hash, CancellationToken ct)
     {
-        return db.Sessions.AsNoTracking().SingleOrDefaultAsync(x => x.TokenHash == hash, ct);
+        return Enabled().SingleOrDefaultAsync(x => x.TokenHash == hash, ct);
     }
 
     public Task<ApplicationSession?> FindSessionAsync(Guid id, Guid userId, CancellationToken ct)
     {
-        return db.Sessions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.UserId == userId, ct);
+        return Enabled().SingleOrDefaultAsync(x => x.Id == id && x.UserId == userId, ct);
     }
 
     public Task<List<Guid>> GetActiveSessionIdsAsync(Guid userId, CancellationToken ct = default)
@@ -94,5 +94,10 @@ public sealed class IdentityRepository(AppDbContext db) : IIdentityRepository
     public async Task<bool> ClaimExchangeAsync(string hash, CancellationToken ct)
     {
         return await db.SignInAttempts.Where(x => x.StateHash == hash && x.ExchangedAt == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.ExchangedAt, DateTimeOffset.UtcNow), ct) == 1;
+    }
+
+    private IQueryable<ApplicationSession> Enabled()
+    {
+        return db.Sessions.AsNoTracking().Where(x => db.Users.Any(u => u.Id == x.UserId && u.DisabledAt == null));
     }
 }

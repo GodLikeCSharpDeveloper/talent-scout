@@ -177,11 +177,38 @@ public abstract class ApiTestBase(DatabaseFixture database)
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         db.Users.Add(user);
         await db.SaveChangesAsync();
-        var (token, _) = await scope.ServiceProvider.GetRequiredService<SessionService>().CreateAsync(user.Id, CancellationToken.None);
+
+        return (user, await CreateSessionClientAsync(app, user.Id));
+    }
+
+    protected static async Task<HttpClient> CreateSessionClientAsync(TestApi app, Guid userId)
+    {
+        using var scope = app.Services.CreateScope();
+        var (token, _) = await scope.ServiceProvider.GetRequiredService<SessionService>().CreateAsync(userId, CancellationToken.None);
         var client = app.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        return (user, client);
+        return client;
+    }
+
+    protected static async Task<(ApplicationUser User, HttpClient Client)> SignInAdminAsync(TestApi app)
+    {
+        using var anonymous = app.CreateClient();
+        var response = await anonymous.PostAsJsonAsync("/api/admin/login", new { login = TestConstants.AdminLogin, password = TestConstants.AdminPassword });
+        response.EnsureSuccessStatusCode();
+        var session = await JsonAsync(response);
+        var client = app.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session["sessionToken"]!.ToString());
+
+        return (await app.FindUserAsync(Guid.Parse(session["user"]!["id"]!.ToString())), client);
+    }
+
+    protected static async Task<(ApplicationUser User, HttpClient Client)> SignInConnectedAsync(TestApi app, string name = "Recruiter")
+    {
+        var session = await SignInAsync(app, name);
+        await app.AddConnectionAsync(session.User.Id, IntegrationProvider.LinkedIn);
+
+        return session;
     }
 
     protected static async Task<T> InScopeAsync<T>(TestApi app, Func<IServiceProvider, Task<T>> action)

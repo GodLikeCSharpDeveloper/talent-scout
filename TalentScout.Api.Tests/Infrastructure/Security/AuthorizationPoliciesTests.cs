@@ -78,6 +78,20 @@ public sealed class AuthorizationPoliciesTests(DatabaseFixture database) : ApiTe
         Assert.Equal(expected, response.StatusCode);
     }
 
+    [Fact]
+    public async Task Legacy_api_key_cannot_open_the_admin_panel()
+    {
+        // Arrange
+        await using var app = CreateApi();
+        using var client = await app.StartAsync();
+
+        // Act
+        var response = await client.GetAsync("/api/admin/users");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
     private TestApi CreatePublicApi()
     {
         return CreateApi(services => services.Configure<PublicApiOptions>(x => x.BaseUrl = TestConstants.PublicApiUrl));

@@ -5,7 +5,11 @@ using TalentScout.Data.Repositories;
 
 namespace TalentScout.Api.Features.Authentication;
 
-public sealed class AccountService(IIdentityRepository identities, SessionService sessions, SessionConnections connections, ICurrentUser currentUser)
+public sealed class AccountService(
+    IIdentityRepository identities,
+    SessionService sessions,
+    SessionConnections connections,
+    ICurrentUser currentUser)
 {
     private const int MaxNameLength = 200;
 
@@ -39,7 +43,7 @@ public sealed class AccountService(IIdentityRepository identities, SessionServic
                    ?? throw new ApiException(401, "Sign in to TalentScout.");
         var connected = await sessions.HasLinkedInConnectionAsync(user.Id, ct);
 
-        return new AccountResponse(user.Id, user.Name, user.Email, connected, !connected);
+        return new AccountResponse(user.Id, user.Name, user.Email, connected, !connected, user.IsAdmin);
     }
 
     public async Task SignOutAsync(CancellationToken ct)

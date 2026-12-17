@@ -40,17 +40,17 @@ public sealed class ConnectionService(
         EnsureAvailable(kind);
         var pending = await store.CreateLoginAsync(kind, request, ct);
         var url = kind == IntegrationProvider.LinkedIn
-            ? await UnipileLoginUrlAsync(pending.State, pending.ExpiresAt, pending.ReconnectAccountId, ct)
+            ? await UnipileLoginUrlAsync(pending.State, pending.Verifier, pending.ExpiresAt, pending.ReconnectAccountId, ct)
             : calendlyFlow.AuthorizationUrl(pending.State, pending.Verifier);
 
         return new ConnectionStart(url, pending.State);
     }
 
-    public async Task CompleteLinkedInAsync(string ticket, HostedAuthNotification notification, CancellationToken ct)
+    public async Task CompleteLinkedInAsync(string ticket, string? key, HostedAuthNotification notification, CancellationToken ct)
     {
         var login = await store.FindLoginAsync(ticket, IntegrationProvider.LinkedIn, ct);
 
-        if (notification.Name != ticket)
+        if (notification.Name != ticket || !store.VerifierMatches(login, key))
             throw new ApiException(401, "Invalid connection callback.");
 
         if (login.ConsumedAt is not null)
@@ -141,13 +141,13 @@ public sealed class ConnectionService(
             throw new ApiException(503, "Configure the Calendly OAuth application on the server.");
     }
 
-    private Task<string> UnipileLoginUrlAsync(string state, DateTimeOffset expiresAt, string? reconnectAccountId, CancellationToken ct)
+    private Task<string> UnipileLoginUrlAsync(string state, string key, DateTimeOffset expiresAt, string? reconnectAccountId, CancellationToken ct)
     {
         return linkedInAuth.GetLoginUrlAsync(
             new LinkedInLogin(
                 state,
                 expiresAt,
-                options.Value.Callback("unipile") + "?ticket=" + state,
+                options.Value.Callback("unipile") + "?ticket=" + state + "&key=" + key,
                 BaseUrl + "/api/connections/complete?ticket=" + state,
                 BaseUrl + "/api/connections/complete?failed=true&ticket=" + state,
                 reconnectAccountId),

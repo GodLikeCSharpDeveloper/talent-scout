@@ -27,6 +27,9 @@ services:
       Database__Password: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       Security__ApiKey: ${API_KEY:?Set API_KEY to a random value of at least 32 characters}
       Security__AllowLegacyApiKey: ${ALLOW_LEGACY_API_KEY:-false}
+      Administration__Login: ${ADMIN_LOGIN:-}
+      Administration__PasswordHash: ${ADMIN_PASSWORD_HASH:-}
+      Administration__PasswordHashFile: ${ADMIN_PASSWORD_HASH_FILE:-}
       LinkedInAuth__ClientId: ${LINKEDIN_AUTH_CLIENT_ID:-}
       LinkedInAuth__ClientSecret: ${LINKEDIN_AUTH_CLIENT_SECRET:-}
       UnipileLinkedIn__Provider: Unipile

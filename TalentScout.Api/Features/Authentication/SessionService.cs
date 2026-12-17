@@ -38,10 +38,10 @@ public sealed class SessionService(IIdentityRepository identities, IUnitOfWork u
         return identities.HasLinkedInConnectionAsync(userId, ct);
     }
 
-    public async Task<(string Token, ApplicationSession Session)> CreateAsync(Guid userId, CancellationToken ct)
+    public async Task<(string Token, ApplicationSession Session)> CreateAsync(Guid userId, CancellationToken ct, TimeSpan? lifetime = null)
     {
         var token = Secrets.NewToken();
-        var session = new ApplicationSession { UserId = userId, TokenHash = Secrets.Hash(token), ExpiresAt = DateTimeOffset.UtcNow.Add(Lifetime) };
+        var session = new ApplicationSession { UserId = userId, TokenHash = Secrets.Hash(token), ExpiresAt = DateTimeOffset.UtcNow.Add(lifetime ?? Lifetime) };
         identities.AddSession(session);
         await identities.DeleteExpiredSessionsAsync(DateTimeOffset.UtcNow - ExpiredRetention, ct);
         await unitOfWork.SaveChangesAsync(ct);

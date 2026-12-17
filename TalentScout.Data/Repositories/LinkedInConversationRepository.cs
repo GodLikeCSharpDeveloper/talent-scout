@@ -26,6 +26,7 @@ public sealed class LinkedInConversationRepository(AppDbContext db) : ILinkedInC
 
         return db.LinkedInConversations.AsNoTracking().Where(x => (accountId == null || x.AccountId == accountId) &&
                                                                   db.IntegrationConnections.Any(c => c.Provider == IntegrationProvider.LinkedIn && c.Status == IntegrationStatus.Connected && c.ExternalId == x.AccountId) &&
+                                                                  db.Enrollments.Any(e => e.Id == x.EnrollmentId && db.Users.Any(u => u.Id == e.Campaign.OwnerId && u.DisabledAt == null)) &&
                                                                   (x.NextSynchronizationAt == null || x.NextSynchronizationAt <= now) &&
                                                                   (x.SynchronizationLeaseUntil == null || x.SynchronizationLeaseUntil <= now))
             .OrderBy(x => x.NextSynchronizationAt ?? x.CreatedAt).ThenBy(x => x.Id).Take(limit).Select(x => x.EnrollmentId).ToListAsync(ct);

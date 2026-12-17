@@ -96,7 +96,7 @@ public sealed class ConnectionStoreTests(DatabaseFixture database) : ApiTestBase
         // Act
         (await client.PostAsJsonAsync("/api/connections/LinkedIn/connect", new { returnUrl = ExtensionReturn, reconnectId = connection.Id })).EnsureSuccessStatusCode();
         (await anonymous.PostAsJsonAsync(
-            "/api/connections/callback/unipile?ticket=" + unipile.LastTicket,
+            unipile.LastCallback,
             new { status = "RECONNECTED", account_id = connection.ExternalId, name = unipile.LastTicket })).EnsureSuccessStatusCode();
 
         // Assert
@@ -119,16 +119,17 @@ public sealed class ConnectionStoreTests(DatabaseFixture database) : ApiTestBase
         using var anonymous = app.CreateAnonymousClient();
         (await client.PostAsJsonAsync("/api/connections/LinkedIn/connect", new { returnUrl = ExtensionReturn })).EnsureSuccessStatusCode();
         var firstTicket = unipile.LastTicket;
+        var firstCallback = unipile.LastCallback;
         (await client.PostAsJsonAsync("/api/connections/LinkedIn/connect", new { returnUrl = ExtensionReturn })).EnsureSuccessStatusCode();
         var secondTicket = unipile.LastTicket;
         var firstAccount = "first-" + Guid.NewGuid().ToString("N");
         (await anonymous.PostAsJsonAsync(
-            "/api/connections/callback/unipile?ticket=" + firstTicket,
+            firstCallback,
             new { status = "CREATION_SUCCESS", account_id = firstAccount, name = firstTicket })).EnsureSuccessStatusCode();
 
         // Act
         (await anonymous.PostAsJsonAsync(
-            "/api/connections/callback/unipile?ticket=" + secondTicket,
+            unipile.LastCallback,
             new { status = "CREATION_SUCCESS", account_id = "second-" + Guid.NewGuid().ToString("N"), name = secondTicket })).EnsureSuccessStatusCode();
         var completed = await anonymous.GetAsync("/api/connections/complete?ticket=" + secondTicket);
 
@@ -156,7 +157,7 @@ public sealed class ConnectionStoreTests(DatabaseFixture database) : ApiTestBase
 
         // Act
         (await anonymous.PostAsJsonAsync(
-            "/api/connections/callback/unipile?ticket=" + ticket,
+            unipile.LastCallback,
             new { status = "CREATION_SUCCESS", account_id = foreign.ExternalId, name = ticket })).EnsureSuccessStatusCode();
         var completed = await anonymous.GetAsync("/api/connections/complete?ticket=" + ticket);
 

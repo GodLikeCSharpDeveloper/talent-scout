@@ -97,11 +97,54 @@ public sealed class ConnectionsControllerTests(DatabaseFixture database) : ApiTe
 
         // Act
         var response = await anonymous.PostAsJsonAsync(
-            "/api/connections/callback/unipile?ticket=" + ticket,
+            unipile.LastCallback,
             new { status = "CREATION_SUCCESS", account_id = NewAccountId(), name = "wrong" });
 
         // Assert
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("&key=guessed")]
+    public async Task Unipile_callback_without_the_key_known_only_to_Unipile_is_rejected(string suffix)
+    {
+        // Arrange
+        await using var unipile = await FakeUnipileHostedAuth.StartAsync();
+        await using var app = CreateApi(unipile.Configure);
+        await app.StartAsync();
+        var (user, client) = await SignInAsync(app);
+        var begin = await JsonAsync(await client.PostAsJsonAsync("/api/connections/LinkedIn/connect", new { returnUrl = ExtensionReturn }));
+        var ticket = begin["flowState"]!.ToString();
+        using var anonymous = app.CreateAnonymousClient();
+
+        // Act
+        var response = await anonymous.PostAsJsonAsync(
+            "/api/connections/callback/unipile?ticket=" + ticket + suffix,
+            new { status = "CREATION_SUCCESS", account_id = NewAccountId(), name = ticket });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.False(await InDatabaseAsync(app, db => db.IntegrationConnections.AnyAsync(x => x.OwnerId == user.Id)));
+    }
+
+    [Fact]
+    public async Task Connection_of_another_workspace_is_hidden_and_cannot_be_disconnected()
+    {
+        // Arrange
+        await using var app = CreateApi();
+        var (user, _) = await SignInAsync(app, "Owner");
+        var connection = await app.AddConnectionAsync(user.Id, IntegrationProvider.LinkedIn);
+        var (_, stranger) = await SignInConnectedAsync(app, "Stranger");
+
+        // Act
+        var listing = await stranger.GetStringAsync("/api/connections");
+        var disconnect = await stranger.PostAsJsonAsync($"/api/connections/{connection.Id}/disconnect", new { });
+
+        // Assert
+        Assert.DoesNotContain(connection.Id.ToString(), listing);
+        await disconnect.AssertHiddenAsync();
+        Assert.Equal(IntegrationStatus.Connected, (await app.FindConnectionAsync(connection.Id)).Status);
     }
 
     [Fact]
@@ -117,7 +160,7 @@ public sealed class ConnectionsControllerTests(DatabaseFixture database) : ApiTe
 
         // Act
         var response = await anonymous.PostAsJsonAsync(
-            "/api/connections/callback/unipile?ticket=" + ticket,
+            unipile.LastCallback,
             new { status = "CREATION_SUCCESS", account_id = FakeUnipileHostedAuth.NonLinkedInAccountId, name = ticket });
 
         // Assert
@@ -159,7 +202,7 @@ public sealed class ConnectionsControllerTests(DatabaseFixture database) : ApiTe
         for (var i = 0; i < 2; i++)
         {
             (await anonymous.PostAsJsonAsync(
-                "/api/connections/callback/unipile?ticket=" + ticket,
+                unipile.LastCallback,
                 new { status = "CREATION_SUCCESS", account_id = accountId, name = ticket })).EnsureSuccessStatusCode();
         }
 

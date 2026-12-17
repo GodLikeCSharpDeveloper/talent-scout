@@ -21,6 +21,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Message> Messages => Set<Message>();
     public DbSet<Interview> Interviews => Set<Interview>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<AdminAction> AdminActions => Set<AdminAction>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -28,6 +29,15 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         model.Entity<ApplicationUser>().Property(x => x.LinkedInSubject).HasMaxLength(255);
         model.Entity<ApplicationUser>().Property(x => x.Name).HasMaxLength(200);
         model.Entity<ApplicationUser>().Property(x => x.Email).HasMaxLength(320);
+        model.Entity<ApplicationUser>().Property(x => x.DisabledReason).HasMaxLength(500);
+        model.Entity<ApplicationSession>().Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+        model.Entity<ApplicationSession>().HasIndex(x => new { x.UserId, x.CreatedAt });
+        model.Entity<AdminAction>().Property(x => x.Action).HasMaxLength(50);
+        model.Entity<AdminAction>().Property(x => x.Details).HasMaxLength(1000);
+        model.Entity<AdminAction>().HasIndex(x => x.OccurredAt);
+        model.Entity<AdminAction>().HasIndex(x => new { x.TargetUserId, x.OccurredAt });
+        model.Entity<AdminAction>().HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.ActorId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<AdminAction>().HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.TargetUserId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<ApplicationUser>().HasData(
             new ApplicationUser
             {

@@ -28,6 +28,8 @@ public sealed class FakeUnipileHostedAuth : IAsyncDisposable
 
     public string LastTicket => QueryHelpers.ParseQuery(new Uri(LastLink.GetProperty("notify_url").GetString()!).Query)["ticket"].ToString();
 
+    public string LastCallback => new Uri(LastLink.GetProperty("notify_url").GetString()!).PathAndQuery;
+
     public ValueTask DisposeAsync()
     {
         return server?.DisposeAsync() ?? ValueTask.CompletedTask;

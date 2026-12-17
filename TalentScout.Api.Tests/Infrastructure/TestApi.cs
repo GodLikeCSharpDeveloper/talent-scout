@@ -23,6 +23,8 @@ public sealed class TestApi(string connectionString, Action<IServiceCollection>?
         builder.UseSetting("Security:ApiKey", ApiKey);
         builder.UseSetting("Security:AllowLegacyApiKey", "true");
         builder.UseSetting("Pipeline:WorkerEnabled", "false");
+        builder.UseSetting("Administration:Login", TestConstants.AdminLogin);
+        builder.UseSetting("Administration:PasswordHash", TestConstants.AdminPasswordHash);
         builder.UseSetting("Calendly:WebhookSigningKey", "calendly-tests-signing-key-32-characters");
         builder.UseSetting("Calendly:WebhookUrl", "");
         builder.UseSetting("UnipileLinkedIn:Provider", "Unipile");

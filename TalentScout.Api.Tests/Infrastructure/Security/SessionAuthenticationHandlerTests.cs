@@ -33,4 +33,19 @@ public sealed class SessionAuthenticationHandlerTests(DatabaseFixture database) 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
+
+    [Fact]
+    public async Task Session_of_a_disabled_user_is_rejected()
+    {
+        // Arrange
+        await using var app = CreateApi();
+        var (user, client) = await SignInConnectedAsync(app);
+        await app.UpdateUserAsync(user.Id, x => x.DisabledAt = DateTimeOffset.UtcNow);
+
+        // Act
+        var response = await client.GetAsync("/api/campaigns");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
 }

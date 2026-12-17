@@ -25,9 +25,9 @@ public sealed class ConnectionsController(ConnectionService connections) : Contr
 
     [AllowAnonymous]
     [HttpPost("callback/unipile")]
-    public async Task<IActionResult> UnipileCallback([FromQuery] string ticket, HostedAuthNotification notification, CancellationToken ct)
+    public async Task<IActionResult> UnipileCallback([FromQuery] string ticket, [FromQuery] string? key, HostedAuthNotification notification, CancellationToken ct)
     {
-        await connections.CompleteLinkedInAsync(ticket, notification, ct);
+        await connections.CompleteLinkedInAsync(ticket, key, notification, ct);
 
         return Ok();
     }

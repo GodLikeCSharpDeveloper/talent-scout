@@ -56,7 +56,7 @@ public sealed class ConnectionStore(ICurrentUser currentUser, IIntegrationConnec
             OwnerId = currentUser.Id,
             StateHash = Secrets.Hash(state), Provider = kind, ReturnUrl = request.ReturnUrl, ReconnectId = reconnect?.Id,
             ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(15),
-            ProtectedVerifier = kind == IntegrationProvider.Calendly ? Protector.Protect(verifier) : null
+            ProtectedVerifier = Protector.Protect(verifier)
         };
         await connections.DeleteExpiredLoginsAsync(DateTimeOffset.UtcNow.AddDays(-1), ct);
         connections.AddLogin(login);
@@ -68,6 +68,11 @@ public sealed class ConnectionStore(ICurrentUser currentUser, IIntegrationConnec
     public string Verifier(IntegrationLogin login)
     {
         return Protector.Unprotect(login.ProtectedVerifier!);
+    }
+
+    public bool VerifierMatches(IntegrationLogin login, string? supplied)
+    {
+        return supplied is not null && login.ProtectedVerifier is not null && Secrets.Matches(supplied, Verifier(login));
     }
 
     public async Task DisconnectAsync(Guid id, CancellationToken ct)
